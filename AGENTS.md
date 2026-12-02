@@ -448,3 +448,20 @@ modal de `employee-account/`).
 - Sin migración (la 0024 ya estaba; en local había que correrla).
 - Ya existía `employee_account_pdf_export` (`/erp/employee-account/pdf/`)
   que exporta el LISTADO filtrado — esto es el detalle individual.
+
+## 02/12 — Fix mark_as_paid con venta debt (Nadia Gómez, emp10, commit 2d8eaa4)
+
+Síntoma: Yasmin no podía marcar pagadas las cuentas fiado de Nadia Gómez
+(cliente 3469) cobradas por Mercado Pago — alerta genérica de error.
+
+- Causa: el camino `existing_debt_sale` de `mark_as_paid` (cuentas que ya
+  tienen su venta `payment_method='debt'` del POS) asignaba
+  `account.payment_details = None` para pagos simples →
+  `IntegrityError` (la columna es NOT NULL). El 07/11 funcionó porque
+  esas cuentas no tenían venta debt y creaban una venta nueva.
+- Fix: `payment_details` simple queda `{}` (como el default del campo).
+- Hecho en prod vía shell (mismo efecto que el botón): cuentas
+  **282, 275, 262, 254** marcadas pagas; ventas debt **5908, 5864, 5723,
+  5636** → `payment_method='mp'`, `date_joined`=02/12 (cobro del día,
+  $56.000 total), `local_server_response.debt_origin_account` seteado →
+  `mark_as_unpaid` las revierte a 'debt' en vez de borrarlas.
