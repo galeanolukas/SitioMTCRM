@@ -426,3 +426,25 @@ Regla nueva: **nunca redeclarar `{% block javascript %}` ni
 declara en dos posiciones de la cadena, el override del hijo se emite
 en ambas. Los `{% block %}` de scripts deben tener nombres únicos por
 posición.
+
+## 01/12 — PDF de detalle de cuenta corriente (DJP, commit 12983975)
+
+Pablo quería imprimir/entregar el detalle de cada cuenta corriente (el
+modal de `employee-account/`).
+
+- Nueva vista `employee_account_detail_pdf` (sale/views.py) + ruta
+  `/erp/employee-account/<id>/pdf/` (`erp:employee_account_detail_pdf`).
+  PDF A4 reportlab con el mismo estilo del export de listado: empresa,
+  "Cuenta Corriente N° X", titular (cliente/empleado), fecha, estado
+  (Impago/Pagado/Anulada), notas, fecha de pago, venta relacionada,
+  tabla de productos (código/producto/cantidad/precio/subtotal/IVA),
+  totales, y tabla de abonos con "Abonado"/"Saldo" cuando hay pagos
+  parciales. Footer "Generado por …".
+- Botón "PDF" en el footer del modal `#detailsModal`
+  (`employee_account_list.html`): `showDetails` arma la URL con
+  `{% url ... 0 %}` + replace('/0/', id) y abre en pestaña nueva
+  (`inline`, no attachment → imprime directo).
+- Permiso `erp.manage_employee_accounts` + chequeo de empresa activa.
+- Sin migración (la 0024 ya estaba; en local había que correrla).
+- Ya existía `employee_account_pdf_export` (`/erp/employee-account/pdf/`)
+  que exporta el LISTADO filtrado — esto es el detalle individual.
