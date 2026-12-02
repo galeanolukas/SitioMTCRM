@@ -2555,7 +2555,8 @@ class EmployeeAccountListView(LoginRequiredMixin, ValidatePermissionRequiredMixi
 
                             account.is_paid = True
                             account.paid_date = timezone.now()
-                            account.payment_details = payment_details if isinstance(payment_details, list) else None
+                            # payment_details es NOT NULL: pago simple queda {}
+                            account.payment_details = payment_details if isinstance(payment_details, list) else {}
                             account.save()
 
                             return JsonResponse({
