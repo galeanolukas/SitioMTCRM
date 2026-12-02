@@ -389,6 +389,9 @@
         <!-- El contenido se cargará dinámicamente -->
       </div>
       <div class="modal-footer">
+        <a href="#" id="btnDetailsPdf" class="btn btn-danger" target="_blank" title="Imprimir / descargar PDF">
+          <i class="fas fa-file-pdf"></i> PDF
+        </a>
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
       </div>
     </div>
@@ -561,6 +564,8 @@
 <script>
 function showDetails(accountId) {
   const modal = new bootstrap.Modal(document.getElementById('detailsModal'));
+  const pdfUrlTpl = "{% url 'erp:employee_account_detail_pdf' 0 %}";
+  document.getElementById('btnDetailsPdf').href = pdfUrlTpl.replace('/0/', '/' + accountId + '/');
   document.getElementById('detailsContent').innerHTML = `
     <div class="text-center">
       <div class="spinner-border" role="status">

@@ -3051,6 +3051,243 @@ def employee_account_pdf_export(request):
         return HttpResponse(f"Error al generar PDF: {str(e)}", content_type='text/plain')
 
 
+def employee_account_detail_pdf(request, account_id):
+    """PDF de una sola cuenta corriente (el detalle que muestra el modal)."""
+    if not request.user.has_perm('erp.manage_employee_accounts'):
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+
+    try:
+        account = EmployeeAccountSale.objects.select_related('employee', 'client', 'company').get(id=account_id)
+
+        active_cid = get_active_company_id(request)
+        if active_cid and account.company_id and account.company_id != active_cid:
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+
+        from reportlab.lib.pagesizes import A4
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import inch, mm
+        from reportlab.lib import colors
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        from io import BytesIO
+
+        company_name = account.company.name if account.company else 'Empresa'
+
+        try:
+            pdfmetrics.registerFont(TTFont('Arial', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'))
+            font_name = 'Arial'
+        except Exception:
+            font_name = 'Helvetica'
+
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'inline; filename="cuenta_corriente_{account.id}.pdf"'
+
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            rightMargin=15*mm,
+            leftMargin=15*mm,
+            topMargin=20*mm,
+            bottomMargin=20*mm,
+        )
+
+        styles = getSampleStyleSheet()
+
+        header_style = ParagraphStyle(
+            'HeaderStyle',
+            parent=styles['Heading1'],
+            fontSize=18,
+            spaceAfter=15,
+            alignment=1,
+            textColor=colors.black,
+            bold=True,
+        )
+        title_style = ParagraphStyle(
+            'TitleStyle',
+            parent=styles['Heading2'],
+            fontSize=14,
+            spaceAfter=12,
+            alignment=1,
+            textColor=colors.black,
+            bold=True,
+        )
+        info_style = ParagraphStyle(
+            'InfoStyle',
+            parent=styles['Normal'],
+            fontSize=10,
+            leading=14,
+            spaceAfter=4,
+            alignment=0,
+            textColor=colors.black,
+        )
+        money_cell_style = ParagraphStyle(
+            'MoneyCell',
+            parent=styles['Normal'],
+            fontSize=8,
+            leading=9.5,
+            alignment=2,
+        )
+        cell_style = ParagraphStyle(
+            'Cell',
+            parent=styles['Normal'],
+            fontSize=8,
+            leading=9.5,
+            alignment=0,
+        )
+        center_cell_style = ParagraphStyle(
+            'CenterCell',
+            parent=styles['Normal'],
+            fontSize=8,
+            leading=9.5,
+            alignment=1,
+        )
+        section_style = ParagraphStyle(
+            'SectionStyle',
+            parent=styles['Normal'],
+            fontSize=11,
+            spaceBefore=10,
+            spaceAfter=6,
+            textColor=colors.black,
+            bold=True,
+        )
+        summary_style = ParagraphStyle(
+            'SummaryStyle',
+            parent=styles['Normal'],
+            fontSize=11,
+            spaceAfter=4,
+            alignment=2,
+            textColor=colors.black,
+            bold=True,
+        )
+
+        story = []
+        story.append(Paragraph(company_name, header_style))
+        story.append(Paragraph(f"Cuenta Corriente N° {account.id}", title_style))
+        story.append(Spacer(1, 8))
+
+        # Datos de la cuenta
+        if account.is_cancelled:
+            estado = 'Anulada'
+        elif account.is_paid:
+            estado = 'Pagado'
+        else:
+            estado = 'Impago'
+
+        fecha = timezone.localtime(account.date_joined).strftime('%d/%m/%Y %H:%M') if account.date_joined else '-'
+        story.append(Paragraph(f"<b>Titular:</b> {account.account_holder_name()}", info_style))
+        story.append(Paragraph(f"<b>Fecha:</b> {fecha} &nbsp;&nbsp;&nbsp; <b>Estado:</b> {estado}", info_style))
+        if account.is_paid and account.paid_date:
+            story.append(Paragraph(f"<b>Fecha de pago:</b> {timezone.localtime(account.paid_date).strftime('%d/%m/%Y %H:%M')}", info_style))
+        if account.related_sale_id:
+            story.append(Paragraph(f"<b>Venta generada:</b> #{account.related_sale_id}", info_style))
+        if account.notes:
+            story.append(Paragraph(f"<b>Notas:</b> {account.notes}", info_style))
+        story.append(Spacer(1, 8))
+
+        # Productos retirados
+        story.append(Paragraph("Productos Retirados", section_style))
+        table_data = [['Código', 'Producto', 'Cantidad', 'Precio Unit.', 'Subtotal', 'IVA']]
+        for d in account.detemployeeaccount_set.all().select_related('prod'):
+            prod_name = d.prod.name if d.prod else '(producto eliminado)'
+            prod_code = d.prod.code if d.prod else ''
+            unit = d.prod.get_unit_display() if d.prod else ''
+            table_data.append([
+                Paragraph(str(prod_code or ''), center_cell_style),
+                Paragraph(prod_name, cell_style),
+                Paragraph(f"{d.cant} {unit}", center_cell_style),
+                Paragraph(fmt_money_ar(d.price), money_cell_style),
+                Paragraph(fmt_money_ar(d.subtotal), money_cell_style),
+                Paragraph(fmt_money_ar(d.iva_amount), money_cell_style),
+            ])
+
+        prod_table = Table(table_data, colWidths=[0.8*inch, 3.0*inch, 1.0*inch, 0.85*inch, 0.85*inch, 0.7*inch])
+        prod_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
+            ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+            ('FONTNAME', (0, 0), (-1, 0), font_name),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('BOLD', (0, 0), (-1, 0), True),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+            ('TOPPADDING', (0, 0), (-1, 0), 8),
+            ('FONTNAME', (0, 1), (-1, -1), font_name),
+            ('FONTSIZE', (0, 1), (-1, -1), 9),
+            ('VALIGN', (0, 1), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 3),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
+            ('TOPPADDING', (0, 1), (-1, -1), 6),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black),
+        ]))
+        story.append(prod_table)
+        story.append(Spacer(1, 12))
+
+        # Totales
+        story.append(Paragraph(f"Subtotal: {fmt_money_ar(account.subtotal)}", summary_style))
+        story.append(Paragraph(f"IVA: {fmt_money_ar(account.iva)}", summary_style))
+        story.append(Paragraph(f"Total: {fmt_money_ar(account.total)}", summary_style))
+
+        # Abonos parciales
+        payments = list(account.payments.all())
+        if payments:
+            story.append(Spacer(1, 10))
+            story.append(Paragraph("Abonos registrados", section_style))
+            pay_data = [['Fecha', 'Monto', 'Forma de pago', 'Nota', 'Registró']]
+            for p in payments:
+                pay_data.append([
+                    Paragraph(timezone.localtime(p.created_at).strftime('%d/%m/%Y %H:%M'), center_cell_style),
+                    Paragraph(fmt_money_ar(p.amount), money_cell_style),
+                    Paragraph(p.get_payment_method_display(), cell_style),
+                    Paragraph(p.notes or '-', cell_style),
+                    Paragraph(str(p.created_by) if p.created_by else '-', cell_style),
+                ])
+            pay_table = Table(pay_data, colWidths=[1.1*inch, 1.0*inch, 1.2*inch, 2.1*inch, 1.8*inch])
+            pay_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
+                ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+                ('FONTNAME', (0, 0), (-1, 0), font_name),
+                ('FONTSIZE', (0, 0), (-1, 0), 9),
+                ('BOLD', (0, 0), (-1, 0), True),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                ('TOPPADDING', (0, 0), (-1, 0), 8),
+                ('FONTNAME', (0, 1), (-1, -1), font_name),
+                ('FONTSIZE', (0, 1), (-1, -1), 9),
+                ('VALIGN', (0, 1), (-1, -1), 'TOP'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 3),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
+                ('TOPPADDING', (0, 1), (-1, -1), 6),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ]))
+            story.append(pay_table)
+            story.append(Spacer(1, 10))
+            story.append(Paragraph(f"Abonado: {fmt_money_ar(account.amount_paid())}", summary_style))
+            story.append(Paragraph(f"Saldo: {fmt_money_ar(account.balance())}", summary_style))
+
+        story.append(Spacer(1, 20))
+        story.append(Paragraph(
+            f"Generado por {request.user.get_full_name() or request.user.username} - "
+            f"{timezone.localtime().strftime('%d/%m/%Y %H:%M')}",
+            ParagraphStyle('Footer', parent=styles['Normal'], fontSize=8, alignment=1, textColor=colors.grey),
+        ))
+
+        doc.build(story)
+        pdf_value = buffer.getvalue()
+        buffer.close()
+        response.write(pdf_value)
+        return response
+
+    except EmployeeAccountSale.DoesNotExist:
+        return HttpResponse("Cuenta corriente no encontrada", content_type='text/plain', status=404)
+    except Exception as e:
+        return HttpResponse(f"Error al generar PDF: {str(e)}", content_type='text/plain')
+
+
 class BudgetListView(LoginRequiredMixin, ValidatePermissionRequiredMixin, ListView):
     model = Sale
     template_name = 'sale/budget_list.html'

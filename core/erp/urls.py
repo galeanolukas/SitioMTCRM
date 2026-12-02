@@ -2,7 +2,7 @@ from django.urls import path, include
 from core.erp.views.category.views import *
 from core.erp.views.product.views import *
 from core.erp.views.client.views import ClientListView, ClientCreateView, ClientUpdateView, ClientDeleteView
-from core.erp.views.sale.views import SaleListView, SaleCreateView, SaleUpdateView, SaleDeleteView, ticket_print, ticket_x_print, ticket_budget_print, POSView, InvoiceListView, InvoiceCreateView, invoice_pdf, sync_sales_api, EmployeeAccountListView, employee_account_pdf_export, BudgetListView, BudgetConvertView, BudgetDetailView, BudgetSendLocalView, CardPlanListView, CardPlanCreateView, CardPlanUpdateView, CardPlanDeleteView, CardPlanExportView, CardPlanImportView, mp_qr_create, mp_qr_status, mp_qr_cancel, payment_link_create, payment_link_refresh, mp_webhook, mp_payment_result
+from core.erp.views.sale.views import SaleListView, SaleCreateView, SaleUpdateView, SaleDeleteView, ticket_print, ticket_x_print, ticket_budget_print, POSView, InvoiceListView, InvoiceCreateView, invoice_pdf, sync_sales_api, EmployeeAccountListView, employee_account_pdf_export, employee_account_detail_pdf, BudgetListView, BudgetConvertView, BudgetDetailView, BudgetSendLocalView, CardPlanListView, CardPlanCreateView, CardPlanUpdateView, CardPlanDeleteView, CardPlanExportView, CardPlanImportView, mp_qr_create, mp_qr_status, mp_qr_cancel, payment_link_create, payment_link_refresh, mp_webhook, mp_payment_result
 from core.erp.views.transfer.views import TransferListView, TransferCreateView, TransferDetailView, TransferReceiveView, TransferSearchView, TransferProductSearchView
 from core.erp.views.operator_reports.views import OperatorSalesReportView, operator_sales_export
 from core.erp.views.sync.views import SyncToggleView, SyncStatusView, ProductSyncView, RestoreFromServerView
@@ -182,6 +182,7 @@ urlpatterns = [
     # employee account
     path('employee-account/', EmployeeAccountListView.as_view(), name='employee_account_list'),
     path('employee-account/pdf/', employee_account_pdf_export, name='employee_account_pdf'),
+    path('employee-account/<int:account_id>/pdf/', employee_account_detail_pdf, name='employee_account_detail_pdf'),
     # remitos
     path('remito/list/', RemitoListView.as_view(), name='remito_list'),
     path('remito/add/', RemitoCreateView.as_view(), name='remito_create'),
