@@ -94,17 +94,17 @@ story = [
     Paragraph('LO QUE HAY QUE RENDIR HOY', H2),
     tabla([
         ['Concepto','Plata'],
-        ['Pata muslo vendidas (125, incl. #7384)','$5.375.000'],
+        ['Pata muslo vendidas (124, incl. #7384)','$5.332.000'],
         ['Alas vendidas (63, incl. 2 post-conteo)','$2.646.000'],
         ['Fiados de ambos ya COBRADOS','$768.000'],
-        ['TOTAL QUE DEBERIA ESTAR COBRADO','$8.789.000'],
+        ['TOTAL QUE DEBERIA ESTAR COBRADO','$8.746.000'],
         ['Fiados que todavia DEBEN (3 cuentas)','$171.000 a cobrar'],
         ['Cajas de pata muslo sin registro (9-10)','~$400.000 de mercaderia perdida'],
     ], [110*mm, 60*mm], resaltar=[4,6]),
 
     Paragraph('En criollo', H2),
     Paragraph('De la mercaderia del 27/11 tienen que estar contabilizados '
-              '<b>$8.789.000</b> (entre caja, Mercado Pago y tarjetas) mas '
+              '<b>$8.746.000</b> (entre caja, Mercado Pago y tarjetas) mas '
               '<b>$171.000 que todavia deben</b> Ariadna Arias, Braian Montenegro y SUFI. '
               'Las alas cierran perfecto (entraron 80, salieron 68 con registro, quedaron 13). '
               'El unico agujero es el pata muslo: <b>9-10 cajas salieron sin que nadie las anotara</b> '
