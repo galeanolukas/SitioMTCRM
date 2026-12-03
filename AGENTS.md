@@ -484,3 +484,21 @@ remito de entrada, todo entra por edición manual de stock).
   queda la decisión de anularlo).
 - Recomendación a Yasmin: entradas por remito (documenta factura), no
   por edición de stock.
+
+## 03/12 — Informe Nro 6: ventas en productos duplicados (emp10)
+
+- `videos_tutoriales/informe_ventas_duplicadas_acroactivo.pdf`
+  (script `scripts/generar_informe_duplicados_acroactivo.py`).
+- Evidencia clave: venta #6886 cobró pata muslo en DOS fichas
+  (90348 SOY x1 + 90370 SSEBA x26, mismo precio $43.000) y alas en dos
+  (90328 AVEGUAY + 90351 SOY). La misma mercadería física se vende por
+  varios registros → cada ficha se desfasa del físico.
+- 90370 SSEBA creada el 13/11 con +80 (la línea SSEBA del remito 147 que
+  el remito apunta a 90348) → el pata muslo entró por dos fichas.
+- DB local vieja de AcroActivo (db.sqlite3 en repo local): congelada al
+  29/10, ÚNICA actividad = venta #5614 el 01/12 20:33 ($50.000 noelma)
+  que también se registró online como #7305 a los 4 seg — cobrada en los
+  dos sistemas, la física salió una vez.
+- Pendiente estructural: unificar fichas duplicadas (18 pata muslo,
+  14 medallón, 8 suprema, 6 milanesa, 6 alas) — propuesta de fusión a
+  definir con Yasmin.
