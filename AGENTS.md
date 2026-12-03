@@ -465,3 +465,22 @@ Síntoma: Yasmin no podía marcar pagadas las cuentas fiado de Nadia Gómez
   5636** → `payment_method='mp'`, `date_joined`=02/12 (cobro del día,
   $56.000 total), `local_server_response.debt_origin_account` seteado →
   `mark_as_unpaid` las revierte a 'debt' en vez de borrarlas.
+
+## 03/12 — Desfase CAJA SOY ALAS X15KG 90351 (emp10): 18→8
+
+Yasmin reportó stock inflado; físico declara **8 cajas**. Auditoría del
+StockMovement: log 100% consistente (18 = +80 manual del 27/11 − 62
+vendidos/fiados verificados en ventas confirmadas) → el desfase es
+operativo: sobrecuento de la carga manual del 27/11 o salidas sin
+registrar (donaciones/roturas — desde el 20/11 emp10 no carga NINGÚN
+remito de entrada, todo entra por edición manual de stock).
+
+- Ajuste `manual` −10 → stock 8, user AcroActivo, nota explicativa.
+- **Hallazgo peligroso resuelto preventivamente**: remito 147 (factura
+  A00114-00004081, pending desde el 12/11) tenía x35 de este producto y
+  sus líneas matchean EXACTO las cargas manuales del 13/11 20:43-46
+  (Yasmin cargó la mercadería a mano). Procesarlo duplicaría +202
+  unidades. Se agregó "NO PROCESAR" en `observaciones` (sigue pending;
+  queda la decisión de anularlo).
+- Recomendación a Yasmin: entradas por remito (documenta factura), no
+  por edición de stock.
