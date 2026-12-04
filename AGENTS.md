@@ -502,3 +502,36 @@ remito de entrada, todo entra por edición manual de stock).
 - Pendiente estructural: unificar fichas duplicadas (18 pata muslo,
   14 medallón, 8 suprema, 6 milanesa, 6 alas) — propuesta de fusión a
   definir con Yasmin.
+
+## 04/12 — Fix planilla de ventas: fiados y cobros CC visibles por día (commit 6a80e79e)
+
+Cintia reportó que "Ranking de Productos" y la planilla por método de
+pago nunca coincidían día a día. Causa estructural (no bug de datos):
+los fiados (`EmployeeAccountSale`) NO crean `Sale` hasta el cobro → el
+día del fiado la planilla quedaba hueca y el día del cobro inflaba
+"ventas del día" con plata de mercadería vieja. Ejemplo real 28/11
+(emp10): planilla $4.330.000 vs ranking $5.161.000 — los $831.000 eran
+los 4 fiados del día. Reconciliación exacta todos los días:
+planilla − cobros incluidos + fiados del día = ranking.
+
+Fix en `operator_reports/views.py` + `sales_report.html` (pantalla,
+CSV, Excel, PDF):
+
+- Filas nuevas `cc-{id}`: cuentas corrientes creadas en el período
+  aparecen en columna Deber/Fiado con badge "CC Titular (fiada
+  impaga/cobrada)" — la mercadería salida ya no es invisible.
+- Cobros de CC (Sale.related_sale_id de cuenta paga): el importe va a
+  columna nueva "Cobros CC" en vez de inflar métodos de pago.
+- Cierre contable al pie: Ventas del día | Cobros CC | Fiados |
+  Plata que entró (V+cobros) | Mercadería que salió (V+fiados).
+  Ventas+fiados == total del ranking del mismo período.
+- `EmployeeAccountSale.related_sale_id` es IntegerField plano (no FK):
+  para excluir fiados ya ligados a venta debt se usa subquery
+  `related_sale_id__in=Sale.objects.filter(payment_method='debt')`.
+- Fix extra: la planilla ordenaba filas por string dd/mm/aaaa
+  (desordenaba entre días); ahora `sort_key` por fecha real.
+
+Verificado en producción con RequestFactory: 28/11 → 41 filas
+(37 tickets + 4 fiados), ventas $4.330.000 + fiados $831.000 =
+$5.161.000 = ranking. 02/12 → cobros CC $1.393.000 separados,
+ventas reales del día $746.000.
