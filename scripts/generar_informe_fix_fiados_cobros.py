@@ -120,6 +120,74 @@ story = [
     Paragraph('En criollo para el negocio: <b>la plata que tiene que rendir la caja es Ventas del dia + Cobros CC. '
               'La mercaderia que salio del deposito es Ventas del dia + Fiados. Los dos numeros ahora se ven '
               'por separado en la misma planilla.</b>', BODY),
+
+    Paragraph('El conteo de stock de los dos productos centrales (03/12)', H2),
+    Paragraph('El mismo 03/12 se ajusto y normalizo el stock de los dos productos que mas se mueven: '
+              'pata muslo y alas (caja SOY x15kg). Se audito movimiento por movimiento en '
+              'Movimientos de Stock (27/11 al 03/12): cada caja que el sistema desconto tiene su '
+              'ticket de venta o su cuenta corriente atras.', BODY),
+
+    Paragraph('ALAS - CAJA SOY X15KG: la diferencia era el conteo, no el sistema', H2),
+    tabla([
+        ['Que paso','Cajas'],
+        ['Entraron (carga del 27/11 19:56)','+80'],
+        ['Vendidas con ticket (todas auditadas)','-63'],
+        ['Fiadas con cuenta corriente','-7'],
+        ['Esperado por el sistema al conteo','12'],
+        ['Primer conteo (solo camara)','8 -> parecia faltar ~10'],
+        ['Segundo conteo (camara + heladera)','13 -> sobra 1, dentro del margen'],
+    ], [110*mm, 60*mm], resaltar=[4], okrows=[6]),
+    Spacer(1,2*mm),
+    Paragraph('<b>Conclusion:</b> las cajas que "faltaban" estaban en la heladera, no en la camara. '
+              'El segundo conteo de Yasmin cerro la diferencia: <b>NO hubo faltante real de alas</b> — '
+              'las 70 salidas tienen ticket o fiado, una por una.', BODY),
+
+    Paragraph('PATA MUSLO - CAJA SOY IQF X15KG: faltante real de ~10 cajas', H2),
+    tabla([
+        ['Que paso','Cajas'],
+        ['Entraron (carga del 27/11 19:57)','+150'],
+        ['Vendidas con ticket (brutas, auditadas una por una)','-127'],
+        ['Devueltas por anulaciones (3 tickets volvieron al deposito)','+4'],
+        ['Fiadas con cuenta corriente','-15'],
+        ['Esperado por el sistema al conteo (17:19)','12'],
+        ['Conteo fisico Yasmin (confirmado SOY, SSEBA en 0)','2'],
+        ['FALTANTE real sin registro','~10 (~$400.000 a precio de venta)'],
+    ], [110*mm, 60*mm], resaltar=[7]),
+    Spacer(1,2*mm),
+    Paragraph('<b>Conclusion:</b> el sistema desconto exacto — las 138 salidas registradas tienen '
+              'ticket o cuenta corriente cada una, y las 3 anulaciones devolvieron bien la mercaderia. '
+              'Las ~10 cajas <b>salieron del deposito sin pasar por ningun registro</b> (fiado de palabra, '
+              'donacion, rotura o venta no cargada). No es un error de la maquina: es mercaderia que '
+              'salio por la puerta sin anotar.', BODY),
+
+    Paragraph('Movimientos registrados 27/11 - 03/12 (pantalla Movimientos de Stock)', H2),
+    Paragraph('Todo lo que toco el stock queda auditado automaticamente. En toda la empresa, en la semana:', BODY),
+    tabla([
+        ['Tipo de movimiento','Cant. movs','Unidades','Que significa'],
+        ['Venta (sale)','236','-347','Cada unidad descontada por un ticket confirmado'],
+        ['Cuenta corriente (employee_account)','29','-47','Fiados: salen del stock el dia que se fian'],
+        ['Manual (cargas y ajustes)','30','+378','Cargas del 27/11 (+338 en total) y ajustes de conteo'],
+        ['Anulacion (sale_cancel)','13','+18','Tickets anulados: la mercaderia volvio al deposito'],
+    ], [52*mm, 22*mm, 22*mm, 74*mm]),
+    Spacer(1,2*mm),
+    Paragraph('Los ajustes de conteo del 03/12, con motivo registrado:', BODY),
+    tabla([
+        ['Hora','Producto','Movimiento','Motivo'],
+        ['08:55','Alas','-10 (18->8)','Primer conteo: fisico 8 vs sistema 18'],
+        ['17:19','Alas','+11 (2->13)','Segundo conteo: fisico 13 (camara + heladera)'],
+        ['17:19','Pata muslo','-10 (12->2)','Conteo: fisico 2 vs sistema 12 - faltante real'],
+    ], [20*mm, 32*mm, 40*mm, 78*mm]),
+
+    Paragraph('Como se cierra el circulo', H2),
+    Paragraph('El fix de reportes y el ajuste de stock se tocan: los fiados que el informe anterior '
+              'no mostraba en la planilla son los mismos movimientos "cuenta corriente" que descontaron '
+              'stock. Con la planilla nueva, lo que salio del deposito (ventas + fiados) se ve igual en '
+              'los dos lados — la plata por un lado, la mercaderia por el otro.', BODY),
+    Spacer(1,2*mm),
+    Paragraph('<b>Regla que quedo para el negocio:</b> todo lo que sale por la puerta pasa por el sistema '
+              '(ticket, fiado o remito). Si se registra todo, el conteo fisico siempre cierra — como '
+              'cerraron las alas. Las ~10 cajas de pata muslo son justamente lo que pasa cuando una '
+              'salida no se anota.', BODY),
 ]
 doc.build(story)
 print('OK ->', OUT)
