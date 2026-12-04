@@ -398,6 +398,7 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                             'id': sale.id,
                             'products': products_str,
                             'date': formatted_date,
+                            'sort_key': date_joined.strftime('%Y-%m-%d %H:%M'),
                             'cash': cash_amount,
                             'mp': mp_amount,
                             'transfer': transfer_amount,
@@ -405,13 +406,65 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                             'check': check_amount,
                             'other': other_amount,
                             'debt': debt_amount,
+                            'cc_payment': 0.0,
                             'total': sale_total,
                             'employee_account': cc_map.get(sale.id, ''),
-                            'is_debt': payment_method == 'debt' and sale.id not in cc_paid_ids
+                            'is_debt': payment_method == 'debt' and sale.id not in cc_paid_ids,
+                            'is_fiado': False,
+                            'is_cobro': sale.id in cc_paid_ids
                         })
-                    
-                    # Ordenar por fecha descendente
-                    sales_list.sort(key=lambda x: x['date'], reverse=True)
+
+                    # Cobros de cuentas corrientes: la plata entró hoy pero la mercadería
+                    # salió el día del fiado -> van a la columna "Cobros CC", no a ventas del día
+                    for row in sales_list:
+                        if row['is_cobro']:
+                            row['cc_payment'] = row['total']
+                            row['cash'] = row['mp'] = row['transfer'] = 0.0
+                            row['card'] = row['check'] = row['other'] = row['debt'] = 0.0
+
+                    # Fiados creados en el período: no generan Sale hasta el cobro,
+                    # así que se agregan como filas propias en la columna "Deber/Fiado"
+                    accs_periodo = EmployeeAccountSale.objects.filter(
+                        is_cancelled=False
+                    ).exclude(
+                        related_sale_id__in=Sale.objects.filter(payment_method='debt').values_list('id', flat=True))
+                    if active_cid:
+                        accs_periodo = accs_periodo.filter(company_id=active_cid)
+                    if start_date and end_date:
+                        accs_periodo = accs_periodo.filter(date_joined__date__range=[start_date, end_date])
+                    for acc in accs_periodo.select_related('client', 'employee', 'company').prefetch_related('detemployeeaccount_set__prod'):
+                        titular = ''
+                        if acc.client_id and acc.client:
+                            titular = acc.client.names
+                        elif acc.employee_id and acc.employee:
+                            titular = acc.employee.get_full_name() or acc.employee.username
+                        acc_dt = timezone.localtime(acc.date_joined)
+                        sales_list.append({
+                            'id': f"cc-{acc.id}",
+                            'products': '<br/>'.join(
+                                f"{d.prod.name} x{float(d.cant or 0):g}"
+                                for d in acc.detemployeeaccount_set.all()
+                            ) or '<i>(sin detalle disponible)</i>',
+                            'date': acc_dt.strftime('%d/%m/%Y %H:%M'),
+                            'sort_key': acc_dt.strftime('%Y-%m-%d %H:%M'),
+                            'cash': 0.0,
+                            'mp': 0.0,
+                            'transfer': 0.0,
+                            'card': 0.0,
+                            'check': 0.0,
+                            'other': 0.0,
+                            'debt': float(acc.total or 0),
+                            'cc_payment': 0.0,
+                            'total': float(acc.total or 0),
+                            'employee_account': titular,
+                            'cc_paid': acc.is_paid,
+                            'is_debt': True,
+                            'is_fiado': True,
+                            'is_cobro': False
+                        })
+
+                    # Ordenar por fecha descendente (por fecha real, no por string dd/mm)
+                    sales_list.sort(key=lambda x: x['sort_key'], reverse=True)
                     
                     # Calcular totales generales usando subtotal (PVP puro)
                     grand_total = sum(float(sale.subtotal) for sale in sales)
@@ -557,15 +610,23 @@ def operator_sales_export(request):
             writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
             writer.writerow([])
             
-            writer.writerow(['Fecha', 'Ticket/Factura', 'Cliente', 'Productos', 'Efectivo', 'Mercado Pago', 'Transferencias', 'Tarjeta', 'Cheque', 'Forma de Pago', 'Empresa'])
-            
+            writer.writerow(['Fecha', 'Ticket/Factura', 'Cliente', 'Productos', 'Efectivo', 'Mercado Pago', 'Transferencias', 'Tarjeta', 'Cheque', 'Deber/Fiado', 'Cobros CC', 'Forma de Pago', 'Empresa'])
+
             cash_total = 0
             mp_total = 0
             transfer_total = 0
             card_total = 0
             check_total = 0
             other_total = 0
-            
+            debt_total = 0
+            cobros_total = 0
+
+            # Ventas que son cobros de cuentas corrientes: van a "Cobros CC", no a ventas del día
+            cobro_ids = set(EmployeeAccountSale.objects.filter(
+                is_paid=True, related_sale_id__isnull=False,
+                related_sale_id__in=sales.values('id')
+            ).values_list('related_sale_id', flat=True))
+
             for sale in sales:
                 # Get invoice/ticket number
                 if sale.is_invoiced:
@@ -588,8 +649,16 @@ def operator_sales_export(request):
                 check_amount = 0
                 other_amount = 0
                 
+                debt_amount = 0
+                cc_payment = 0
+
                 if sale.payment_method == 'debt':
-                    pass  # Venta de cuenta corriente impaga: no suma en resúmenes
+                    debt_amount = sale_subtotal
+                    debt_total += debt_amount
+                elif sale.id in cobro_ids:
+                    # Cobro de cuenta corriente: plata que entró, no venta del día
+                    cc_payment = sale_subtotal
+                    cobros_total += cc_payment
                 elif sale.payment_method == 'cash':
                     cash_amount = sale_subtotal
                     cash_total += cash_amount
@@ -625,7 +694,7 @@ def operator_sales_export(request):
                                 proportion = amount / eff_total
                                 # Aplicar proporción al subtotal de la venta
                                 detail_amount = sale_subtotal * proportion
-                                
+
                                 if method == 'cash':
                                     cash_amount += detail_amount
                                     cash_total += detail_amount
@@ -653,7 +722,7 @@ def operator_sales_export(request):
                     # Unrecognized method
                     other_amount = sale_subtotal
                     other_total += other_amount
-                
+
                 writer.writerow([
                     timezone.localtime(sale.date_joined).strftime('%d/%m/%Y %H:%M'),
                     ticket_number,
@@ -664,8 +733,43 @@ def operator_sales_export(request):
                     transfer_amount,
                     card_amount,
                     check_amount,
-                    sale.get_payment_method_display(),
+                    debt_amount,
+                    cc_payment,
+                    'Cobro CC' if sale.id in cobro_ids else sale.get_payment_method_display(),
                     sale.company.name if sale.company else 'N/A'
+                ])
+
+            # Fiados creados en el período: no tienen ticket hasta el cobro
+            fiados_total = 0
+            accs_export = EmployeeAccountSale.objects.filter(
+                is_cancelled=False
+            ).exclude(
+                        related_sale_id__in=Sale.objects.filter(payment_method='debt').values_list('id', flat=True))
+            if active_cid:
+                accs_export = accs_export.filter(company_id=active_cid)
+            if start_date and end_date:
+                accs_export = accs_export.filter(date_joined__date__range=[start_date, end_date])
+            for acc in accs_export.select_related('client', 'employee', 'company').prefetch_related('detemployeeaccount_set__prod'):
+                titular = ''
+                if acc.client_id and acc.client:
+                    titular = acc.client.names
+                elif acc.employee_id and acc.employee:
+                    titular = acc.employee.get_full_name() or acc.employee.username
+                acc_total = float(acc.total or 0)
+                fiados_total += acc_total
+                writer.writerow([
+                    timezone.localtime(acc.date_joined).strftime('%d/%m/%Y %H:%M'),
+                    f"CC-{acc.id}",
+                    titular or 'Cuenta corriente',
+                    ' | '.join(
+                        f"{d.prod.name} x{float(d.cant or 0):g}"
+                        for d in acc.detemployeeaccount_set.all()
+                    ),
+                    0, 0, 0, 0, 0,
+                    acc_total,
+                    0,
+                    'Fiada cobrada' if acc.is_paid else 'Fiada impaga',
+                    acc.company.name if acc.company else 'N/A'
                 ])
             
             # Add summary
@@ -677,7 +781,11 @@ def operator_sales_export(request):
             writer.writerow(['Tarjeta', card_total])
             writer.writerow(['Cheque', check_total])
             grand_total = cash_total + mp_total + transfer_total + card_total + check_total + other_total
-            writer.writerow(['Total General', grand_total])
+            writer.writerow(['Ventas del período', grand_total])
+            writer.writerow(['Cobros de CC', cobros_total])
+            writer.writerow(['Fiados del período', fiados_total])
+            writer.writerow(['Plata que entró (ventas + cobros)', grand_total + cobros_total])
+            writer.writerow(['Mercadería que salió (ventas + fiados)', grand_total + fiados_total])
             writer.writerow(['Cantidad de Ventas', len(sales)])
             writer.writerow(['Promedio por Venta', grand_total / len(sales) if sales else 0])
             
@@ -731,12 +839,12 @@ def operator_sales_export(request):
             
             # Add header information
             ws.append(['REPORTE DE VENTAS'])
-            ws.merge_cells('A1:K1')
+            ws.merge_cells('A1:M1')
             ws['A1'].font = Font(bold=True, size=16)
             ws['A1'].alignment = Alignment(horizontal='center')
             
             ws.append([company_name])
-            ws.merge_cells('A2:K2')
+            ws.merge_cells('A2:M2')
             ws['A2'].font = Font(bold=True, size=14)
             ws['A2'].alignment = Alignment(horizontal='center')
             
@@ -747,7 +855,7 @@ def operator_sales_export(request):
             ws.append([''])
             
             # Headers
-            headers = ['Fecha', 'Ticket/Factura', 'Cliente', 'Productos', 'Efectivo', 'Mercado Pago', 'Transferencias', 'Tarjeta', 'Cheque', 'Forma de Pago', 'Empresa']
+            headers = ['Fecha', 'Ticket/Factura', 'Cliente', 'Productos', 'Efectivo', 'Mercado Pago', 'Transferencias', 'Tarjeta', 'Cheque', 'Deber/Fiado', 'Cobros CC', 'Forma de Pago', 'Empresa']
             ws.append(headers)
             
             # Style headers
@@ -778,6 +886,15 @@ def operator_sales_export(request):
             card_total = 0
             check_total = 0
             other_total = 0
+            debt_total = 0
+            cobros_total = 0
+
+            # Ventas que son cobros de cuentas corrientes: van a "Cobros CC", no a ventas del día
+            cobro_ids = set(EmployeeAccountSale.objects.filter(
+                is_paid=True, related_sale_id__isnull=False,
+                related_sale_id__in=sales.values('id')
+            ).values_list('related_sale_id', flat=True))
+
             row_num = 10
             for sale in sales:
                 # Get invoice/ticket number
@@ -800,9 +917,15 @@ def operator_sales_export(request):
                 card_amount = 0
                 check_amount = 0
                 other_amount = 0
-                
+                debt_amount = 0
+                cc_payment = 0
+
                 if sale.payment_method == 'debt':
-                    pass  # Venta de cuenta corriente impaga: no suma en resúmenes
+                    debt_amount = sale_subtotal
+                    debt_total += debt_amount
+                elif sale.id in cobro_ids:
+                    cc_payment = sale_subtotal
+                    cobros_total += cc_payment
                 elif sale.payment_method == 'cash':
                     cash_amount = sale_subtotal
                     cash_total += cash_amount
@@ -877,25 +1000,68 @@ def operator_sales_export(request):
                     transfer_amount,
                     card_amount,
                     check_amount,
-                    sale.get_payment_method_display(),
+                    debt_amount,
+                    cc_payment,
+                    'Cobro CC' if sale.id in cobro_ids else sale.get_payment_method_display(),
                     sale.company.name if sale.company else 'N/A'
                 ])
-                
+
                 # Style data rows
-                for col_num in range(1, 12):
+                for col_num in range(1, 14):
                     cell = ws.cell(row=row_num, column=col_num)
                     cell.border = thin_border
-                    if col_num in [5, 6, 7, 8, 9]:  # Efectivo, MP, Transfer, Tarjeta, Cheque columns
+                    if col_num in [5, 6, 7, 8, 9, 10, 11]:  # columnas de montos
                         cell.alignment = Alignment(horizontal='right')
                     elif col_num == 4:  # Productos: un producto por línea
                         cell.alignment = Alignment(wrap_text=True, vertical='top')
-                
+
+                row_num += 1
+
+            # Fiados creados en el período: no tienen ticket hasta el cobro
+            fiados_total = 0
+            accs_export = EmployeeAccountSale.objects.filter(
+                is_cancelled=False
+            ).exclude(
+                        related_sale_id__in=Sale.objects.filter(payment_method='debt').values_list('id', flat=True))
+            if active_cid:
+                accs_export = accs_export.filter(company_id=active_cid)
+            if start_date and end_date:
+                accs_export = accs_export.filter(date_joined__date__range=[start_date, end_date])
+            for acc in accs_export.select_related('client', 'employee', 'company').prefetch_related('detemployeeaccount_set__prod'):
+                titular = ''
+                if acc.client_id and acc.client:
+                    titular = acc.client.names
+                elif acc.employee_id and acc.employee:
+                    titular = acc.employee.get_full_name() or acc.employee.username
+                acc_total = float(acc.total or 0)
+                fiados_total += acc_total
+                ws.append([
+                    timezone.localtime(acc.date_joined).strftime('%d/%m/%Y %H:%M'),
+                    f"CC-{acc.id}",
+                    titular or 'Cuenta corriente',
+                    ' | '.join(
+                        f"{d.prod.name} x{float(d.cant or 0):g}"
+                        for d in acc.detemployeeaccount_set.all()
+                    ),
+                    0, 0, 0, 0, 0,
+                    acc_total,
+                    0,
+                    'Fiada cobrada' if acc.is_paid else 'Fiada impaga',
+                    acc.company.name if acc.company else 'N/A'
+                ])
+                for col_num in range(1, 14):
+                    cell = ws.cell(row=row_num, column=col_num)
+                    cell.border = thin_border
+                    if col_num in [5, 6, 7, 8, 9, 10, 11]:
+                        cell.alignment = Alignment(horizontal='right')
+                    elif col_num == 4:
+                        cell.alignment = Alignment(wrap_text=True, vertical='top')
                 row_num += 1
             
             # Summary section
             row_num += 2
             ws.append(['RESUMEN'])
-            ws.merge_cells(f'A{row_num}:K{row_num}')
+            ws.merge_cells(f'A{row_num}:M{row_num}')
             ws.cell(row=row_num, column=1).font = Font(bold=True, size=12)
             ws.cell(row=row_num, column=1).alignment = Alignment(horizontal='center')
             ws.cell(row=row_num, column=1).fill = PatternFill(start_color='E2EFDA', end_color='E2EFDA', fill_type='solid')
@@ -932,11 +1098,35 @@ def operator_sales_export(request):
             
             row_num += 1
             grand_total = cash_total + mp_total + transfer_total + card_total + check_total + other_total
-            ws.append(['Total General', grand_total])
+            ws.append(['Ventas del período', grand_total])
             ws.cell(row=row_num, column=1).font = Font(bold=True)
             ws.cell(row=row_num, column=2).font = Font(bold=True)
             ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')
-            
+
+            row_num += 1
+            ws.append(['Cobros de CC', cobros_total])
+            ws.cell(row=row_num, column=1).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')
+
+            row_num += 1
+            ws.append(['Fiados del período', fiados_total])
+            ws.cell(row=row_num, column=1).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')
+
+            row_num += 1
+            ws.append(['Plata que entró (ventas + cobros)', grand_total + cobros_total])
+            ws.cell(row=row_num, column=1).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')
+
+            row_num += 1
+            ws.append(['Mercadería que salió (ventas + fiados)', grand_total + fiados_total])
+            ws.cell(row=row_num, column=1).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).font = Font(bold=True)
+            ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')
+
             row_num += 1
             ws.append(['Cantidad de Ventas', len(sales)])
             ws.cell(row=row_num, column=1).font = Font(bold=True)
@@ -950,7 +1140,7 @@ def operator_sales_export(request):
             # Payment method breakdown
             row_num += 2
             ws.append(['DESGLOSE POR MÉTODO DE PAGO'])
-            ws.merge_cells(f'A{row_num}:K{row_num}')
+            ws.merge_cells(f'A{row_num}:M{row_num}')
             ws.cell(row=row_num, column=1).font = Font(bold=True, size=12)
             ws.cell(row=row_num, column=1).alignment = Alignment(horizontal='center')
             ws.cell(row=row_num, column=1).fill = PatternFill(start_color='E2EFDA', end_color='E2EFDA', fill_type='solid')
@@ -977,7 +1167,7 @@ def operator_sales_export(request):
                     row_num += 1
             
             # Adjust column widths
-            column_widths = [20, 15, 20, 35, 12, 15, 15, 12, 12, 15, 20]
+            column_widths = [20, 15, 20, 35, 12, 15, 15, 12, 12, 12, 12, 15, 20]
             for col_num, width in enumerate(column_widths, 1):
                 ws.column_dimensions[openpyxl.utils.get_column_letter(col_num)].width = width
             
@@ -1149,11 +1339,11 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         return f"${amount:,.2f}"
     
     # Sales table with payment method columns grouped by sale - títulos abreviados
-    headers = ['Fecha/Hora', 'Productos', 'Efectivo', 'MP', 'Transf.', 'Tarjeta', 'Cheque', 'Total']
-    
+    headers = ['Fecha/Hora', 'Productos', 'Efectivo', 'MP', 'Transf.', 'Tarjeta', 'Cheque', 'Deber/Fiado', 'Cobros CC', 'Total']
+
     # Table data with payment distribution grouped by product
     table_data = [headers]
-    
+
     # Initialize totals
     cash_total = 0
     mp_total = 0
@@ -1161,6 +1351,8 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     card_total = 0
     check_total = 0
     other_total = 0
+    debt_total = 0
+    cobros_total = 0
     
     # Mapear ventas originadas en cuentas corrientes
     cc_map = {}
@@ -1248,13 +1440,21 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
                 other_amount = sale_total
         else:
             other_amount = sale_total
-        
+
+        # Cobros de cuentas corrientes: la plata entró hoy pero la mercadería
+        # salió el día del fiado -> van a la columna "Cobros CC", no a ventas del día
+        is_cobro = sale.id in cc_paid_ids
+        if is_cobro:
+            cash_amount = mp_amount = transfer_amount = 0.0
+            card_amount = check_amount = other_amount = 0.0
+
         # Formatear fecha y hora con zona horaria local - hora en salto de línea
         date_joined = timezone.localtime(sale.date_joined)
         formatted_date = f"{date_joined.strftime('%d/%m/%Y')}<br/>{date_joined.strftime('%H:%M')}"
-        
+
         sales_list.append({
             'date': formatted_date,
+            'sort_key': date_joined.strftime('%Y-%m-%d %H:%M'),
             'products': products_str,
             'cash': cash_amount,
             'mp': mp_amount,
@@ -1262,13 +1462,54 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
             'card': card_amount,
             'check': check_amount,
             'other': other_amount,
+            'debt': sale_total if payment_method == 'debt' else 0.0,
+            'cc_payment': sale_total if is_cobro else 0.0,
             'total': sale_total,
-            'is_debt': payment_method == 'debt' and sale.id not in cc_paid_ids
+            'is_debt': payment_method == 'debt' and sale.id not in cc_paid_ids,
+            'is_fiado': False,
+            'is_cobro': is_cobro
         })
-    
-    # Ordenar por fecha descendente
-    sales_list.sort(key=lambda x: x['date'], reverse=True)
-    
+
+    # Fiados creados en el período: no generan Sale hasta el cobro,
+    # así que se agregan como filas propias en la columna "Deber/Fiado"
+    accs_pdf = EmployeeAccountSale.objects.filter(
+        is_cancelled=False
+    ).exclude(
+                        related_sale_id__in=Sale.objects.filter(payment_method='debt').values_list('id', flat=True))
+    if company_id:
+        accs_pdf = accs_pdf.filter(company_id=company_id)
+    if start_date and end_date:
+        accs_pdf = accs_pdf.filter(date_joined__date__range=[start_date, end_date])
+    for acc in accs_pdf.select_related('client', 'employee').prefetch_related('detemployeeaccount_set__prod'):
+        titular = ''
+        if acc.client_id and acc.client:
+            titular = acc.client.names
+        elif acc.employee_id and acc.employee:
+            titular = acc.employee.get_full_name() or acc.employee.username
+        acc_dt = timezone.localtime(acc.date_joined)
+        prods = '<br/>'.join(
+            f"{d.prod.name} x{float(d.cant or 0):g}"
+            for d in acc.detemployeeaccount_set.all()
+        ) or '<i>(sin detalle)</i>'
+        estado = 'pagada' if acc.is_paid else 'impaga'
+        acc_total = float(acc.total or 0)
+        sales_list.append({
+            'date': f"{acc_dt.strftime('%d/%m/%Y')}<br/>{acc_dt.strftime('%H:%M')}",
+            'sort_key': acc_dt.strftime('%Y-%m-%d %H:%M'),
+            'products': f"{prods}<br/><b>CC {titular} ({estado})</b>" if titular else prods,
+            'cash': 0.0, 'mp': 0.0, 'transfer': 0.0, 'card': 0.0,
+            'check': 0.0, 'other': 0.0,
+            'debt': acc_total,
+            'cc_payment': 0.0,
+            'total': acc_total,
+            'is_debt': True,
+            'is_fiado': True,
+            'is_cobro': False
+        })
+
+    # Ordenar por fecha descendente (por fecha real, no por string dd/mm)
+    sales_list.sort(key=lambda x: x['sort_key'], reverse=True)
+
     # Agregar filas de ventas a la tabla
     for sale in sales_list:
         cash_total += sale['cash']
@@ -1277,24 +1518,29 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         card_total += sale['card']
         check_total += sale['check']
         other_total += sale['other']
-        
+        debt_total += sale['debt']
+        cobros_total += sale['cc_payment']
+
         # Usar Paragraph para los productos y fecha con word wrapping
         products_paragraph = Paragraph(sale['products'].replace('\n', '<br/>'), normal_style)
         date_paragraph = Paragraph(sale['date'], normal_style)
-        
-        debt_cell = Paragraph('—', normal_style)
+
         table_data.append([
             date_paragraph,
             products_paragraph,
-            debt_cell if sale['is_debt'] else money_cell(sale['cash']),
-            debt_cell if sale['is_debt'] else money_cell(sale['mp']),
-            debt_cell if sale['is_debt'] else money_cell(sale['transfer']),
-            debt_cell if sale['is_debt'] else money_cell(sale['card']),
-            debt_cell if sale['is_debt'] else money_cell(sale['check']),
-            debt_cell if sale['is_debt'] else money_cell(sale['total'])
+            money_cell(sale['cash']),
+            money_cell(sale['mp']),
+            money_cell(sale['transfer']),
+            money_cell(sale['card']),
+            money_cell(sale['check']),
+            money_cell(sale['debt']),
+            money_cell(sale['cc_payment']),
+            money_cell(sale['total'])
         ])
-    
-    # Add summary row (gray background) - will be moved to end after grand total
+
+    ventas_dia_total = cash_total + mp_total + transfer_total + card_total + check_total + other_total
+
+    # Add summary row (gray background)
     table_data.append([
         Paragraph('Resumen', money_style_bold),
         '',
@@ -1303,11 +1549,12 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         money_cell(transfer_total, bold=True),
         money_cell(card_total, bold=True),
         money_cell(check_total, bold=True),
-        money_cell(cash_total + mp_total + transfer_total + card_total + check_total + other_total, bold=True)
+        money_cell(debt_total, bold=True),
+        money_cell(cobros_total, bold=True),
+        money_cell(ventas_dia_total, bold=True)
     ])
-    
+
     # Add grand total row (white background) - last row
-    grand_total = cash_total + mp_total + transfer_total + card_total + check_total + other_total
     table_data.append([
         '',
         '',
@@ -1316,12 +1563,13 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         '',
         '',
         '',
-        money_cell(grand_total, bold=True)
+        '',
+        '',
+        money_cell(ventas_dia_total, bold=True)
     ])
     
-    # Create table with optimized column widths for A4 (8 columnas: Fecha/Hora, Productos, Efectivo, MP, Transfer, Tarjeta, Cheque, Total)
-    # Reducidos anchos para agregar más margen lateral
-    sales_table = Table(table_data, colWidths=[0.7*inch, 1.3*inch, 0.83*inch, 0.83*inch, 0.83*inch, 0.83*inch, 0.83*inch, 0.95*inch])
+    # Create table with optimized column widths for A4 (10 columnas)
+    sales_table = Table(table_data, colWidths=[0.6*inch, 1.15*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.75*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
@@ -1370,8 +1618,29 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     ]))
     
     story.append(sales_table)
-    story.append(Spacer(1, 15))  # Reducido de 20 a 15
-    
+    story.append(Spacer(1, 8))
+
+    # Cierre: ventas del día vs plata que entró vs mercadería que salió
+    cierre_style = ParagraphStyle(
+        'CierreStyle',
+        parent=normal_style,
+        fontSize=8,
+        leading=11,
+        alignment=1,
+        textColor=colors.black
+    )
+    plata_in = ventas_dia_total + cobros_total
+    mercaderia_out = ventas_dia_total + debt_total
+    story.append(Paragraph(
+        f"<b>Ventas del día:</b> {fmt_money_ar(ventas_dia_total)} &nbsp;|&nbsp; "
+        f"<b>Cobros CC:</b> {fmt_money_ar(cobros_total)} &nbsp;|&nbsp; "
+        f"<b>Fiados del día:</b> {fmt_money_ar(debt_total)}<br/>"
+        f"<b>Plata que entró (ventas + cobros):</b> {fmt_money_ar(plata_in)} &nbsp;|&nbsp; "
+        f"<b>Mercadería que salió (ventas + fiados):</b> {fmt_money_ar(mercaderia_out)}",
+        cierre_style
+    ))
+    story.append(Spacer(1, 12))
+
     # Observations section
     obs_style = ParagraphStyle(
         'ObsStyle',
