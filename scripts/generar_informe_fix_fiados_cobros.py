@@ -68,8 +68,9 @@ story = [
     Spacer(1,2*mm),
     tabla([
         ['','Planilla vieja','Ranking','Diferencia'],
-        ['28/11','$4.330.000 (37 tickets)','$5.161.000 (117 unid.)','$831.000 = los 4 fiados'],
-    ], [20*mm, 55*mm, 50*mm, 45*mm], resaltar=[1]),
+        ['Plata','$4.330.000 (37 tickets)','$5.161.000','$831.000 = los 4 fiados'],
+        ['Cantidades','96 cajas en tickets','117 cajas', Paragraph('21 cajas = las fiadas (ctas 378:5, 379:13, 380:2, 381:1)', CELL)],
+    ], [24*mm, 55*mm, 42*mm, 49*mm], resaltar=[1,2]),
 
     Paragraph('Ejemplo real 2 - martes 02/12 (el dia "inflado")', H2),
     Paragraph('Al reves: la planilla del 02/12 decia <b>$2.139.000 de ventas</b>, pero de esa plata '
@@ -79,8 +80,9 @@ story = [
               'y ese dia ademas se fiaron $1.080.000 nuevos.', BODY),
 
     Paragraph('La prueba de que los datos siempre estuvieron bien', H2),
-    Paragraph('Dia por dia, la cuenta cierra exacta con una sola formula: '
+    Paragraph('Dia por dia, la cuenta cierra exacta con una sola formula, en plata y en cantidades: '
               '<b>Planilla - cobros incluidos + fiados del dia = Ranking</b>', BODY),
+    Paragraph('<b>En plata:</b>', BODY),
     tabla([
         ['Dia','Planilla','Cobros incluidos','Fiados del dia','= Ranking'],
         ['Sab 28/11','$4.330.000','- $0','+ $831.000','$5.161.000'],
@@ -88,6 +90,16 @@ story = [
         ['Mar 01/12','$3.842.000','- $636.000','+ $110.000','$3.316.000'],
         ['Mie 02/12','$2.139.000','- $1.393.000','+ $1.080.000','$1.826.000'],
         ['Jue 03/12','$1.255.000','- $229.000','+ $218.000','$1.244.000'],
+    ], [24*mm, 34*mm, 36*mm, 36*mm, 34*mm], okrows=[4]),
+    Spacer(1,2*mm),
+    Paragraph('<b>En cantidades (cajas/unidades):</b>', BODY),
+    tabla([
+        ['Dia','Unid. en tickets','Unid. de cobros','Unid. fiadas','= Unid. ranking'],
+        ['Sab 28/11','96','- 0','+ 21','117'],
+        ['Lun 30/11','58','- 4','+ 0','54'],
+        ['Mar 01/12','88','- 9','+ 3','82'],
+        ['Mie 02/12','55','- 31','+ 19','43'],
+        ['Jue 03/12','35','- 3','+ 2','34'],
     ], [24*mm, 34*mm, 36*mm, 36*mm, 34*mm], okrows=[4]),
     Spacer(1,2*mm),
     Paragraph('O sea: <b>nunca hubo ventas perdidas ni datos corruptos</b> — los dos reportes estaban '
