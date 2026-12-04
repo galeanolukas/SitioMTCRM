@@ -1191,7 +1191,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         return HttpResponse("Error: ReportLab no está instalado. Instale con: pip install reportlab", content_type='text/plain')
     
     from django.http import HttpResponse
-    from reportlab.lib.pagesizes import letter, A4
+    from reportlab.lib.pagesizes import letter, A4, landscape
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch
@@ -1227,9 +1227,9 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     response['Content-Disposition'] = f'attachment; filename="planilla_ventas_{start_date}_al_{end_date}.pdf"'
     
     buffer = BytesIO()
-    # Use A4 with optimized margins for better space utilization - márgenes aumentados
-    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
-    
+    # A4 horizontal: con 10 columnas (métodos + Deber/Fiado + Cobros CC) el vertical queda desbordado
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
+
     styles = getSampleStyleSheet()
     
     # Custom styles for the exact format - reducido para ahorrar espacio
@@ -1318,14 +1318,14 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     money_style = ParagraphStyle(
         'MoneyCell',
         parent=normal_style,
-        fontSize=7,
-        leading=8.5,
+        fontSize=8.5,
+        leading=10,
         alignment=2,  # Right
     )
     money_style_bold = ParagraphStyle(
         'MoneyCellBold',
         parent=money_style,
-        fontSize=7.5,
+        fontSize=9,
         fontName=font_name,
     )
     def money_cell(amount, bold=False):
@@ -1568,8 +1568,8 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         money_cell(ventas_dia_total, bold=True)
     ])
     
-    # Create table with optimized column widths for A4 (10 columnas)
-    sales_table = Table(table_data, colWidths=[0.6*inch, 1.15*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.75*inch])
+    # Create table with optimized column widths for A4 landscape (10 columnas)
+    sales_table = Table(table_data, colWidths=[0.8*inch, 2.7*inch, 0.85*inch, 0.85*inch, 0.85*inch, 0.85*inch, 0.85*inch, 0.9*inch, 0.9*inch, 1.0*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
