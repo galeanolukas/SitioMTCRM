@@ -1510,6 +1510,8 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     # Ordenar por fecha descendente (por fecha real, no por string dd/mm)
     sales_list.sort(key=lambda x: x['sort_key'], reverse=True)
 
+    date_small = ParagraphStyle('DateCell', parent=normal_style, fontSize=8, leading=9.5)
+
     # Agregar filas de ventas a la tabla
     for sale in sales_list:
         cash_total += sale['cash']
@@ -1523,7 +1525,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
 
         # Usar Paragraph para los productos y fecha con word wrapping
         products_paragraph = Paragraph(sale['products'].replace('\n', '<br/>'), normal_style)
-        date_paragraph = Paragraph(sale['date'], normal_style)
+        date_paragraph = Paragraph(sale['date'], date_small)
 
         table_data.append([
             date_paragraph,
@@ -1569,7 +1571,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     ])
     
     # Create table with optimized column widths for A4 landscape (10 columnas)
-    sales_table = Table(table_data, colWidths=[0.8*inch, 2.7*inch, 0.85*inch, 0.85*inch, 0.85*inch, 0.85*inch, 0.85*inch, 0.9*inch, 0.9*inch, 1.0*inch])
+    sales_table = Table(table_data, colWidths=[0.95*inch, 2.35*inch, 0.9*inch, 0.9*inch, 0.9*inch, 0.9*inch, 0.9*inch, 0.9*inch, 0.9*inch, 0.95*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
