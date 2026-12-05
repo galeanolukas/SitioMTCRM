@@ -574,3 +574,20 @@ Creado por el usuario en producción. Configurado: grupos `operadores` + `admin_
 Fix mismo día: filtro "usuario" en `/erp/stock-movement/list/` ahora limita a
 usuarios con movimientos de la empresa activa (antes listaba usuarios de todas
 las empresas — aparecía Pablo/djp para AcroActivo). Commit `d2f5df56`.
+
+## 05/12 — Formato "Análisis Inteligente (IA)" en reporte de ventas (commit e4e64d51)
+
+Nueva opción `ai_analysis` en el combo Formato del reporte de ventas. Servicio
+`core/erp/services/reporte_ia.py`: arma resumen agregado (ventas vs período
+anterior, métodos de pago con desglose combinado, top productos vía
+`get_product_ranking_data`, categorías, CC/fiados, ajustes manuales de stock,
+patrones día/hora, anulaciones) → OpenRouter → JSON {resumen, alertas,
+observaciones, recomendaciones} renderizado por secciones.
+
+**PENDIENTE — no funciona la llamada al modelo**: `build_summary` verificado OK
+con datos reales de emp10, pero `analizar()` devuelve **HTTP 404** — el modelo
+`meta-llama/llama-3.3-70b-instruct:free` no existe (o cambió de nombre) en
+OpenRouter. Probar otro id (ej. `meta-llama/llama-3.3-70b-instruct`,
+`google/gemini-2.0-flash-exp:free`, `google/gemma-3-27b-it:free`) o setear
+`REPORTE_IA_MODELO` en el vassal. Reusa `OPENROUTER_API_KEY` del escáner de
+remitos. El formato IA no tiene exportación PDF/CSV (botones se ocultan).
