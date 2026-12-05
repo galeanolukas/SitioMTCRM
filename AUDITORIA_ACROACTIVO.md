@@ -199,3 +199,19 @@ ficha "Bastones 1kg". Sin factura: +12 bifecitos, −4 Enercop Nº8 (baja).
 150. El −10 del 03/12 es mercadería facturada que no está: o salió sin
 registro, o el conteo del 03/12 erró (verificable: sistema dice 112; físico
 122 = nunca faltó).
+
+## 13. Análisis del dinero de las 10 cajas faltantes
+
+Verificado 27/11→05/12: **cero CashMovement manuales** en toda la ventana y los
+cierres de caja (post-corrección de anuladas) matchean exacto sus ventas
+confirmadas — sin sobrantes. Si las 10 cajas se vendieron por fuera del
+sistema, la plata tampoco entró a caja: o salieron sin cobrar, o se cobraron
+informalmente sin registrar.
+
+Impacto: 10 × $43.000 PVP = **$430.000** de ingreso potencial perdido;
+10 × $33.219,91 costo neto (factura 4741) = **$332.199** ya pagados a Avícola.
+La pérdida mínima real es el costo: $332.199.
+
+Contraste: ciclo 20/11 (135 cajas) cerró perfecto con cada venta registrando
+su plata; el faltante ocurrió solo en la semana de mayor rotación (154 cajas
+en 5 días hábiles, ráfagas de 12 tickets en 10 minutos).
