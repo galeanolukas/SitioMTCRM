@@ -280,7 +280,7 @@ def analizar(summary):
         'model': MODELO,
         'messages': [
             {'role': 'system', 'content': PROMPT},
-            {'role': 'user', 'content': 'Analizá este resumen de ventas:\n' + json.dumps(summary, ensure_ascii=False, indent=1)},
+            {'role': 'user', 'content': 'Analizá este resumen de ventas:\n' + json.dumps(summary, ensure_ascii=False, indent=1, default=str)},
         ],
         'temperature': 0.3,
         'max_tokens': 2000,

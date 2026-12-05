@@ -195,11 +195,11 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                         start_date = timezone.localdate().strftime('%Y-%m-%d')
                         end_date = start_date
                     elif report_type == 'weekly':
-                        end_date = timezone.localdate()
-                        start_date = (end_date - timedelta(days=7)).strftime('%Y-%m-%d')
+                        end_date = timezone.localdate().strftime('%Y-%m-%d')
+                        start_date = (timezone.localdate() - timedelta(days=7)).strftime('%Y-%m-%d')
                     elif report_type == 'monthly':
-                        end_date = timezone.localdate()
-                        start_date = (end_date - timedelta(days=30)).strftime('%Y-%m-%d')
+                        end_date = timezone.localdate().strftime('%Y-%m-%d')
+                        start_date = (timezone.localdate() - timedelta(days=30)).strftime('%Y-%m-%d')
                 
                 # Build filters
                 filters = {'is_budget': False, 'status': 'confirmed'}
@@ -563,11 +563,11 @@ def operator_sales_export(request):
                 start_date = timezone.localdate().strftime('%Y-%m-%d')
                 end_date = start_date
             elif report_type == 'weekly':
-                end_date = timezone.localdate()
-                start_date = (end_date - timedelta(days=7)).strftime('%Y-%m-%d')
+                end_date = timezone.localdate().strftime('%Y-%m-%d')
+                start_date = (timezone.localdate() - timedelta(days=7)).strftime('%Y-%m-%d')
             elif report_type == 'monthly':
-                end_date = timezone.localdate()
-                start_date = (end_date - timedelta(days=30)).strftime('%Y-%m-%d')
+                end_date = timezone.localdate().strftime('%Y-%m-%d')
+                start_date = (timezone.localdate() - timedelta(days=30)).strftime('%Y-%m-%d')
         
         # Build filters
         filters = {'is_budget': False, 'status': 'confirmed'}
