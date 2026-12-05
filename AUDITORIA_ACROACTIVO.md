@@ -215,3 +215,22 @@ La pérdida mínima real es el costo: $332.199.
 Contraste: ciclo 20/11 (135 cajas) cerró perfecto con cada venta registrando
 su plata; el faltante ocurrió solo en la semana de mayor rotación (154 cajas
 en 5 días hábiles, ráfagas de 12 tickets en 10 minutos).
+
+## 14. Cierre del diagnóstico — 05/12
+
+Con la carga +150 confirmada por factura (§12) y la plata ausente de caja (§13),
+la hipótesis de conteo erróneo queda descartada en la práctica: el ajuste −10
+del 03/12 igualó sistema a físico tras un recuento completo (cámara+heladera)
+y cualquier conteo posterior da el valor del sistema por construcción — las 10
+cajas no pueden "reaparecer".
+
+**Conclusión**: entre el 27/11 19:57 y el 03/12 17:19 salieron del depósito 10
+cajas de pata muslo sin ticket, sin fiado y sin plata registrada. El sistema
+nunca falló: registró todo lo que le informaron; el faltante es un problema de
+PROCESO (salidas de mercadería sin comprobante), no de software.
+
+Costo de la pérdida: $332.199 pagados a Avícola / $430.000 de venta potencial.
+
+**Recomendación de proceso** (a definir con AcroActivo): regla "nada sale del
+depósito sin ticket o fiado cargado en el momento", o un tipo de movimiento
+"salida sin cobro" para registrar retiros informales con responsable y motivo.
