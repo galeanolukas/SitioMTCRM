@@ -76,6 +76,23 @@ correcto; lo que falla es el sistema o la forma de cargarlo.
 - Fórmula verificada exacta los 5 días hábiles:
   `planilla − cobros CC + fiados del día = ranking` (en $ y en unidades).
 
+## 5b. Detalle día a día verificado (90348, ledger completo)
+
+| Día | Apertura | Eventos auditados | Cierre |
+|---|---|---|---|
+| 27/11 | 0 | +150 carga 19:57 → 10 tickets −11 (primera venta 20:26). Cobro #7144 (cta 356) solo plata | 139 |
+| 28/11 | 139 | −38 vendidas (19 tickets, ráfaga 21:02–21:12) − 8 fiadas (cta 378 −1, cta 379 −7) | 93 |
+| 29/11 | 93 | cerrado | 93 |
+| 30/11 | 93 | −22 vendidas +2 anuladas (#7231, #7271 — correcciones de caja al minuto) | 73 |
+| 01/12 | 73 | −42 vendidas +2 anuladas (#7294) −1 fiada SUFI (cta 383, impaga). #7312: 20 cajas de una | 32 |
+| 02/12 | 32 | −6 fiadas (ctas 384/385/386) −8 vendidas. Cobros sin tocar stock: #7321 (cta 379), #7328 (cta 386 — fiada 17:38, paga 17:54) | 18 |
+| 03/12 | 18 | −6 vendidas → 12 a las 11:48. **17:19 ajuste −10** (físico 2 vs sistema 12, recuento camara+heladera, user AcroActivo). Cobro #7383 (cta 385). −2 vendidas → 0 | **0** |
+
+Verificado: 0 ventas con `stock_before ≤ 0` en toda la ficha (nadie vendió lo que
+no estaba cargado). El ticket de cobro NO genera movimiento de stock — el
+descuento ocurre al fiar, no al pagar. Cta 388 (suprema) abierta 18:37, un
+minuto después de pagar la 385 — ciclo normal de mayorista.
+
 ## 6. Faltante real confirmado — el problema a atacar
 
 - **~10 cajas de pata muslo salieron del depósito sin registro** (fiado de
