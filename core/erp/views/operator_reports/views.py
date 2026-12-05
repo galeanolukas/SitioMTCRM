@@ -45,7 +45,7 @@ def _products_summary(det_sales):
     return '\n'.join(parts)
 
 
-def get_product_ranking_data(sales, start_date, end_date, company_id=None, category_id=None):
+def get_product_ranking_data(sales, start_date, end_date, company_id=None, category_id=None, only_sold=False):
     """Calcula el ranking de productos sumando las salidas de mercadería de mostrador (DetSale)
     y de cuentas corrientes (DetEmployeeAccount no anuladas), evitando doble conteo de cobros.
     """
@@ -137,6 +137,9 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
             'stock_value': stock_end * pvp
         })
 
+    if only_sold:
+        product_sales_data = [p for p in product_sales_data if p['quantity'] > 0]
+
     product_sales_data.sort(key=lambda x: (-x['quantity'], x['product']))
     for idx, ps in enumerate(product_sales_data, 1):
         ps['rank'] = idx
@@ -178,6 +181,7 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                 start_date = request.POST.get('start_date', '')
                 end_date = request.POST.get('end_date', '')
                 category_id = request.POST.get('category', '')
+                only_sold = bool(request.POST.get('only_sold'))
                 
                 # Get company filter
                 active_cid = get_active_company_id(request)
@@ -215,7 +219,8 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                 if report_format == 'products':
                     try:
                         product_sales_data, grand_total = get_product_ranking_data(
-                            sales, start_date, end_date, company_id=active_cid, category_id=category_id
+                            sales, start_date, end_date, company_id=active_cid, category_id=category_id,
+                            only_sold=only_sold
                         )
                         
                         data = {
@@ -524,6 +529,7 @@ def operator_sales_export(request):
         end_date = request.GET.get('end_date', '')
         export_format = request.GET.get('format', 'csv')
         category_id = request.GET.get('category', '')
+        only_sold = bool(request.GET.get('only_sold'))
         
         # Get company filter
         active_cid = get_active_company_id(request)
@@ -563,7 +569,7 @@ def operator_sales_export(request):
                 return HttpResponse("Error: ReportLab no está instalado. Instale con: pip install reportlab", content_type='text/plain')
             
             if report_format == 'products':
-                return generate_products_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type, category_id=category_id)
+                return generate_products_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type, category_id=category_id, only_sold=only_sold)
             else:
                 return generate_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type)
         
@@ -574,7 +580,8 @@ def operator_sales_export(request):
             # Si es formato de productos, generar CSV de ranking
             if report_format == 'products':
                 product_sales_data, grand_total = get_product_ranking_data(
-                    sales, start_date, end_date, company_id=active_cid, category_id=category_id
+                    sales, start_date, end_date, company_id=active_cid, category_id=category_id,
+                    only_sold=only_sold
                 )
                 
                 response = HttpResponse(content_type='text/csv')
@@ -584,6 +591,8 @@ def operator_sales_export(request):
                 writer.writerow(['REPORTE DE RANKING DE PRODUCTOS'])
                 writer.writerow([f"Período: {start_date} al {end_date}"])
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
+                if only_sold:
+                    writer.writerow(['Filtro: solo productos con ventas'])
                 writer.writerow([])
                 
                 writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
@@ -1712,7 +1721,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     return response
 
 
-def generate_products_pdf_report(sales, start_date, end_date, company_id, user, report_type='daily', category_id=None):
+def generate_products_pdf_report(sales, start_date, end_date, company_id, user, report_type='daily', category_id=None, only_sold=False):
     """Generate PDF report for product ranking"""
     if not REPORTLAB_AVAILABLE:
         from django.http import HttpResponse
@@ -1752,7 +1761,8 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
     
     # Obtener datos de productos agrupados (mostrador + cuenta corriente)
     product_sales_data, grand_total = get_product_ranking_data(
-        sales, start_date, end_date, company_id=company_id, category_id=category_id
+        sales, start_date, end_date, company_id=company_id, category_id=category_id,
+        only_sold=only_sold
     )
     
     response = HttpResponse(content_type='application/pdf')
@@ -1791,6 +1801,8 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
     
     # Header - Todo en una sola línea para ahorrar espacio
     header_text = f"{company_name} - Ranking de Productos - Por Productos Vendidos"
+    if only_sold:
+        header_text += " (solo con ventas)"
     story.append(Paragraph(header_text, header_style))
     story.append(Spacer(1, 4))  # Reducido espacio
     
