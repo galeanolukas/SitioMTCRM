@@ -1972,7 +1972,10 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
     for product in product_sales_data:
         total_quantity += product['quantity']
         if product.get('stock_in', 0) > 0:
-            in_cell = '+%d\n%s' % (product['stock_in'], product['stock_in_detail'])
+            # Detalle en lineas cortas para que entre en la columna del PDF
+            in_cell = '+%d\n%s' % (
+                product['stock_in'],
+                product['stock_in_detail'].replace(' · ', '\n', 1))
         else:
             in_cell = '-'
 
