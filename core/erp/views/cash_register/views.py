@@ -79,6 +79,11 @@ def discount_sale_from_closed_registers(sale):
             continue
         if sale_date > timezone.localtime(close_time).date():
             continue
+        # Guardia: las cajas viejas se migraron en masa y su created_at no es la
+        # apertura real; una sesión real no supera unos pocos días. Si el cierre
+        # calculado queda muy lejos de la venta, no es la caja que la contabilizó.
+        if (timezone.localtime(close_time).date() - sale_date).days > 5:
+            continue
         parts = sale_payment_parts(sale)
         touched = False
         for m, field in reg_field.items():
