@@ -182,3 +182,20 @@ el ciclo 27/11 necesitó un ajuste −10 para cerrar. Si las cargas venían bien
 (en el ciclo 20/11 el proceso funcionó), el −10 apunta a: carga 27/11
 sobrestimada O 10 salidas sin registro ESA semana (que además tuvo 154
 cajas en 5 días vs 135 en 7 — el doble de exposición a salidas informales).
+
+## 12. Carga del 27/11 verificada contra facturas A00120-00004741/4747 (26/11)
+
+Factura 4741: pata muslo **150 → +150 (90348) EXACTO**, alas 80→+80, carcasa
+12→+12, carne mecánica 8→+8, milanesa NOELMA 6kg 25→+25. Factura 4747:
+suprema 20→+20 (90377 AVEGUAY, ficha correcta), Enercop Nº9 10→+10 (90314),
+Nº10 5→+5 (90378).
+
+Discrepancias menores (no explican las 10 cajas): milanesa clásica 5kg factura 6
+cargó 3 (+15 al producto 1kg — ¿reempaque?), patitas 9→8, medallón jamón 9→8,
+medallón espinaca 1→0, chicken finger facturado como caja 5kg cargó +5 en
+ficha "Bastones 1kg". Sin factura: +12 bifecitos, −4 Enercop Nº8 (baja).
+
+**Consecuencia**: hipótesis "carga inflada" REFUTADA — la factura respalda las
+150. El −10 del 03/12 es mercadería facturada que no está: o salió sin
+registro, o el conteo del 03/12 erró (verificable: sistema dice 112; físico
+122 = nunca faltó).
