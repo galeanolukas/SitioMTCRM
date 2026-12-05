@@ -283,7 +283,8 @@ def analizar(summary):
             {'role': 'user', 'content': 'Analizá este resumen de ventas:\n' + json.dumps(summary, ensure_ascii=False, indent=1)},
         ],
         'temperature': 0.3,
-        'max_tokens': 1500,
+        'max_tokens': 2000,
+        'reasoning': {'enabled': False},
     }
     req = urllib.request.Request(
         'https://openrouter.ai/api/v1/chat/completions',
