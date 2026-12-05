@@ -44,8 +44,9 @@ def _f(v):
     return round(float(v or 0), 2)
 
 
-def build_summary(sales, start_date, end_date, company_id):
-    """Resumen agregado del período para mandarle al modelo (compacto)."""
+def build_summary(sales, start_date, end_date, company_id, user=None):
+    """Resumen agregado del período para mandarle al modelo (compacto).
+    Atado a la empresa activa y al usuario que lo solicita."""
     from core.erp.models import (Company, DetSale, DetEmployeeAccount,
                                  EmployeeAccountSale, Product, StockMovement)
     from django.db.models import F
@@ -57,6 +58,7 @@ def build_summary(sales, start_date, end_date, company_id):
             empresa = Company.objects.get(id=company_id).name
         except Company.DoesNotExist:
             pass
+    generado_por = (user.get_full_name() or user.username) if user else ''
 
     sales_list = list(sales.select_related('company'))
     total = _f(sum(float(s.total or 0) for s in sales_list))
@@ -142,6 +144,31 @@ def build_summary(sales, start_date, end_date, company_id):
                   for e in exp_qs.order_by('-amount')[:5]]
     margen_bruto = _f(total - cogs)
     resultado = _f(margen_bruto - gastos_total)
+
+    # Variación de inventario (stock valorizado al inicio vs al cierre):
+    # los pagos de mercadería (ej. "camión") salen como gasto pero en realidad
+    # se convirtieron en stock — sin este dato el resultado parece pérdida.
+    def _stock_valorizado(fecha):
+        prods = list(prod_qs.values('id', 'stock', 'pvp'))
+        ids = [p['id'] for p in prods]
+        smap = {}
+        if fecha:
+            for m in (StockMovement.objects
+                      .filter(product_id__in=ids, created_at__date__lte=fecha)
+                      .order_by('created_at', 'id').values('product_id', 'stock_after')):
+                smap[m['product_id']] = float(m['stock_after'])
+            for m in (StockMovement.objects
+                      .filter(product_id__in=ids, created_at__date__gt=fecha)
+                      .order_by('created_at', 'id').values('product_id', 'stock_before')):
+                smap.setdefault(m['product_id'], float(m['stock_before']))
+        return _f(sum(float(smap.get(p['id'], float(p['stock'] or 0))) * float(p['pvp'] or 0)
+                      for p in prods))
+
+    inv_inicio = _stock_valorizado(
+        (datetime.strptime(start_date, '%Y-%m-%d').date() - timedelta(days=1))
+        if start_date else None)
+    inv_cierre = _stock_valorizado(end_date)
+
     balance = {
         'ingresos_ventas': total,
         'costo_mercaderia_vendida': cogs,
@@ -150,7 +177,12 @@ def build_summary(sales, start_date, end_date, company_id):
                    'por_metodo': gastos_por_metodo, 'mayores': gastos_top},
         'resultado_neto': resultado,
         'positivo': resultado > 0,
-        'nota': 'COGS estimado con el costo actual de cada producto',
+        'inventario': {'valorizado_inicio': inv_inicio, 'valorizado_cierre': inv_cierre,
+                       'variacion': _f(inv_cierre - inv_inicio)},
+        'nota': ('COGS estimado con el costo actual de cada producto. '
+                 'OJO: los gastos pueden incluir pagos de mercadería (camión '
+                 'del proveedor) — esa plata se convierte en stock, ver la '
+                 'variación de inventario antes de concluir pérdida.'),
     }
 
     # Cuentas corrientes (fiados y cobros del período, deuda abierta)
@@ -217,7 +249,8 @@ def build_summary(sales, start_date, end_date, company_id):
     anuladas, anuladas_total = a['c'] or 0, _f(a['t'] or 0)
 
     return {
-        'empresa': empresa, 'periodo': {'desde': start_date, 'hasta': end_date},
+        'empresa': empresa, 'generado_por': generado_por,
+        'periodo': {'desde': start_date, 'hasta': end_date},
         'ventas': {'cantidad': n, 'total': total,
                    'ticket_promedio': _f(total / n) if n else 0},
         'periodo_anterior': prev,

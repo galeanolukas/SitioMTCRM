@@ -219,7 +219,7 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                 if report_format == 'ai_analysis':
                     try:
                         from core.erp.services.reporte_ia import build_summary, analizar
-                        summary = build_summary(sales, start_date, end_date, active_cid)
+                        summary = build_summary(sales, start_date, end_date, active_cid, user=request.user)
                         analysis = analizar(summary)
                         data = {
                             'success': True,
@@ -227,6 +227,8 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                             'analysis': analysis,
                             'summary_ventas': summary['ventas'],
                             'balance': summary['balance'],
+                            'generado_por': summary['generado_por'],
+                            'empresa': summary['empresa'],
                             'start_date': start_date,
                             'end_date': end_date
                         }

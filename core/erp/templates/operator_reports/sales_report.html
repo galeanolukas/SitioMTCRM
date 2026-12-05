@@ -572,7 +572,7 @@ function displayAIReport(data) {
 
     if (a.resumen) {
         html += `<div class="alert alert-secondary">
-            <strong><i class="fas fa-robot"></i> Análisis IA — período ${data.start_date} al ${data.end_date}</strong><br>
+            <strong><i class="fas fa-robot"></i> Análisis IA — ${esc(data.empresa || '')} — período ${data.start_date} al ${data.end_date} — generado por ${esc(data.generado_por || '')}</strong><br>
             ${esc(a.resumen)}
         </div>`;
     }
