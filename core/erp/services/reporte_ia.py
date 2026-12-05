@@ -262,15 +262,20 @@ def build_summary(sales, start_date, end_date, company_id, user=None):
                 DetSale.objects.filter(sale__in=anul_ctrl)
                 .values('prod_id').annotate(q=Sum('cant'))}
 
+    mov_cc_cancel = {m['product_id']: float(m['q'] or 0) for m in
+                     movs.filter(movement_type='employee_account_cancel')
+                         .values('product_id').annotate(q=Sum('quantity'))}
+
     desfases = []
     for pid in set(list(vendidas) + list(mov_sale) + list(fiadas_u) + list(mov_cc) + list(anul_det) + list(mov_cancel)):
         diffs = []
-        v, m = vendidas.get(pid, 0), mov_sale.get(pid, 0)
+        # Neto: descontadas por ventas menos devueltas por anulaciones
+        v, m = vendidas.get(pid, 0), mov_sale.get(pid, 0) - mov_cancel.get(pid, 0)
         if abs(v - m) > 0.01:
-            diffs.append('vendidas %g vs descontadas %g' % (v, m))
-        f, c = fiadas_u.get(pid, 0), mov_cc.get(pid, 0)
+            diffs.append('vendidas %g vs descontadas netas %g' % (v, m))
+        f, c = fiadas_u.get(pid, 0), mov_cc.get(pid, 0) - mov_cc_cancel.get(pid, 0)
         if abs(f - c) > 0.01:
-            diffs.append('fiadas %g vs descontadas %g' % (f, c))
+            diffs.append('fiadas %g vs descontadas netas %g' % (f, c))
         a, r = anul_det.get(pid, 0), mov_cancel.get(pid, 0)
         if abs(a - r) > 0.01:
             diffs.append('anuladas %g vs devueltas %g' % (a, r))
