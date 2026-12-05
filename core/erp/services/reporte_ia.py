@@ -48,6 +48,7 @@ def build_summary(sales, start_date, end_date, company_id):
     """Resumen agregado del período para mandarle al modelo (compacto)."""
     from core.erp.models import (Company, DetSale, DetEmployeeAccount,
                                  EmployeeAccountSale, Product, StockMovement)
+    from django.db.models import F
     from core.erp.views.cash_register.views import sale_payment_parts
 
     empresa = ''
@@ -109,6 +110,48 @@ def build_summary(sales, start_date, end_date, company_id):
               .annotate(q=Sum('cant'), t=Sum('subtotal')).order_by('-t'))
     categorias = [{'categoria': c['prod__cat__name'] or 'Sin categoría',
                    'facturado': _f(c['t'])} for c in cat_qs[:6]]
+
+    # Balance: costo de mercadería vendida (COGS estimado con costo actual) + gastos
+    from core.erp.models import Expense
+    cobro_ids = EmployeeAccountSale.objects.filter(
+        is_paid=True, related_sale_id__isnull=False)
+    if company_id:
+        cobro_ids = cobro_ids.filter(company_id=company_id)
+    cobro_ids = cobro_ids.values('related_sale_id')
+    cogs = _f((DetSale.objects.filter(sale__in=sales)
+               .exclude(sale__payment_method='debt')
+               .exclude(sale_id__in=cobro_ids)
+               .aggregate(c=Sum(F('cant') * F('prod__cost_price')))['c']))
+    dcc_cost_qs = DetEmployeeAccount.objects.filter(employee_account__is_cancelled=False)
+    if company_id:
+        dcc_cost_qs = dcc_cost_qs.filter(employee_account__company_id=company_id)
+    if start_date and end_date:
+        dcc_cost_qs = dcc_cost_qs.filter(employee_account__date_joined__date__range=[start_date, end_date])
+    cogs += _f(dcc_cost_qs.aggregate(c=Sum(F('cant') * F('prod__cost_price')))['c'])
+
+    exp_qs = Expense.objects.filter(is_active=True, date__range=[start_date, end_date])
+    if company_id:
+        exp_qs = exp_qs.filter(company_id=company_id)
+    gastos_total = _f(exp_qs.aggregate(t=Sum('amount'))['t'])
+    gastos_por_metodo = {
+        e['payment_method'] or 'otro': _f(e['t'])
+        for e in exp_qs.values('payment_method').annotate(t=Sum('amount')).order_by('-t')
+    }
+    gastos_top = [{'descripcion': (e.description or 'Gasto')[:60], 'monto': _f(e.amount),
+                   'fecha': e.date.strftime('%d/%m')}
+                  for e in exp_qs.order_by('-amount')[:5]]
+    margen_bruto = _f(total - cogs)
+    resultado = _f(margen_bruto - gastos_total)
+    balance = {
+        'ingresos_ventas': total,
+        'costo_mercaderia_vendida': cogs,
+        'margen_bruto': margen_bruto,
+        'gastos': {'total': gastos_total, 'cantidad': exp_qs.count(),
+                   'por_metodo': gastos_por_metodo, 'mayores': gastos_top},
+        'resultado_neto': resultado,
+        'positivo': resultado > 0,
+        'nota': 'COGS estimado con el costo actual de cada producto',
+    }
 
     # Cuentas corrientes (fiados y cobros del período, deuda abierta)
     cc = {}
@@ -179,6 +222,7 @@ def build_summary(sales, start_date, end_date, company_id):
                    'ticket_promedio': _f(total / n) if n else 0},
         'periodo_anterior': prev,
         'metodos_pago': {m: _f(v) for m, v in metodos.items()},
+        'balance': balance,
         'top_productos_cantidad': top_qty,
         'top_productos_facturacion': top_rev,
         'categorias': categorias,

@@ -1,0 +1,41 @@
+Viernes 27/11
+
+Stock a la mañana:            0
++ Carga del lote a las 19:57: 150
+− Ventas con ticket (10):     -11
+− Fiados del día:              -0  (ninguno)
+─────────────────────────────────
+= Stock al cierre:            139  ✓
+
+Sabado 28/11
+
+139 apertura − 38 vendidas − 8 fiadas = 93 al cierre  ✓
+
+Lunes 30/11
+
+ 93 apertura
+−22 cajas en tickets (bruto, con las anuladas incluidas)
++ 2 devueltas por anulaciones (#7231 y #7271)
+─────────
+= 73 al cierre  ✓
+
+Martes 01/12
+
+ 73 apertura
+−42 cajas en tickets (bruto)
++ 2 devueltas (anulación #7294)
+− 1 fiada (SUFI)
+─────────
+= 32 al cierre  ✓
+
+Miercoles 02/12
+
+ 32 apertura − 6 fiadas − 8 vendidas = 18 al cierre  ✓
+ 
+ Jueves 03/12
+ 
+  18 apertura
+− 6 vendidas a la mañana (tickets #7347, #7352, #7353, #7361)
+− 2 vendidas a la noche (#7384, #7390)
+─────────
+= 10 cajas que el sistema decía que había

@@ -226,6 +226,7 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                             'report_format': 'ai_analysis',
                             'analysis': analysis,
                             'summary_ventas': summary['ventas'],
+                            'balance': summary['balance'],
                             'start_date': start_date,
                             'end_date': end_date
                         }

@@ -547,6 +547,29 @@ function displayAIReport(data) {
     };
 
     let html = '';
+
+    // Balance del período (ventas - costo mercadería - gastos)
+    const b = data.balance;
+    if (b) {
+        const money = (v) => '$' + (v || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const resColor = b.positivo ? 'success' : 'danger';
+        const resTxt = b.positivo ? 'POSITIVO' : 'NEGATIVO';
+        html += `<div class="row mb-3">
+            <div class="col-md-3"><div class="small-box bg-info"><div class="inner">
+                <h4>${money(b.ingresos_ventas)}</h4><p>Ventas del período</p></div>
+                <div class="icon"><i class="fas fa-shopping-cart"></i></div></div></div>
+            <div class="col-md-3"><div class="small-box bg-warning"><div class="inner">
+                <h4>${money(b.costo_mercaderia_vendida)}</h4><p>Costo mercadería vendida</p></div>
+                <div class="icon"><i class="fas fa-boxes"></i></div></div></div>
+            <div class="col-md-3"><div class="small-box bg-secondary"><div class="inner">
+                <h4>${money(b.gastos.total)}</h4><p>Gastos (${b.gastos.cantidad})</p></div>
+                <div class="icon"><i class="fas fa-money-bill-wave"></i></div></div></div>
+            <div class="col-md-3"><div class="small-box bg-${resColor}"><div class="inner">
+                <h4>${money(b.resultado_neto)}</h4><p>Resultado: <strong>${resTxt}</strong></p></div>
+                <div class="icon"><i class="fas fa-balance-scale"></i></div></div></div>
+        </div>`;
+    }
+
     if (a.resumen) {
         html += `<div class="alert alert-secondary">
             <strong><i class="fas fa-robot"></i> Análisis IA — período ${data.start_date} al ${data.end_date}</strong><br>
