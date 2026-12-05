@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.db.models import Sum, Count
 from django.utils import timezone
 
-MODELO = os.getenv('REPORTE_IA_MODELO', 'meta-llama/llama-3.3-70b-instruct:free')
+MODELO = os.getenv('REPORTE_IA_MODELO', 'nvidia/nemotron-3.5-lightning:free')
 OPENROUTER = os.getenv('OPENROUTER_API_KEY', '')
 
 PROMPT = (
