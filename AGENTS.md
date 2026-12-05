@@ -584,10 +584,10 @@ anterior, métodos de pago con desglose combinado, top productos vía
 patrones día/hora, anulaciones) → OpenRouter → JSON {resumen, alertas,
 observaciones, recomendaciones} renderizado por secciones.
 
-**PENDIENTE — no funciona la llamada al modelo**: `build_summary` verificado OK
-con datos reales de emp10, pero `analizar()` devuelve **HTTP 404** — el modelo
-`meta-llama/llama-3.3-70b-instruct:free` no existe (o cambió de nombre) en
-OpenRouter. Probar otro id (ej. `meta-llama/llama-3.3-70b-instruct`,
-`google/gemini-2.0-flash-exp:free`, `google/gemma-3-27b-it:free`) o setear
-`REPORTE_IA_MODELO` en el vassal. Reusa `OPENROUTER_API_KEY` del escáner de
-remitos. El formato IA no tiene exportación PDF/CSV (botones se ocultan).
+**RESUELTO (mismo día)**: modelo `nvidia/nemotron-3-ultra-550b-a55b:free`
+(los llama/gemma no existen o están 429 en OpenRouter; nemotron-3.5-lightning
+gasta todos los tokens en `reasoning` y devuelve `content` vacío). Clave:
+pasar `'reasoning': {'enabled': False}` en el payload — sin eso el modelo
+razona y nunca emite el JSON. Verificado end-to-end con datos reales.
+El balance incluye variación de inventario (pagos de camión = stock, no pérdida)
+y el resumen lleva generado_por + empresa del usuario.
