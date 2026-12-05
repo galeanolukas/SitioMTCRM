@@ -125,13 +125,16 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
     product_sales_data = []
     for product in products:
         ps = sold_map.get(product.id, {})
+        stock_end = stock_map.get(product.id, float(product.stock or 0))
+        pvp = float(product.pvp or 0)
         product_sales_data.append({
             'rank': 0,
             'product': product.name,
             'quantity': int(round(float(ps.get('total_quantity') or 0))),
-            'price': float(product.pvp or 0),
+            'price': pvp,
             'total': float(ps.get('total_sales') or 0),
-            'stock': int(round(stock_map.get(product.id, float(product.stock or 0))))
+            'stock': int(round(stock_end)),
+            'stock_value': stock_end * pvp
         })
 
     product_sales_data.sort(key=lambda x: (-x['quantity'], x['product']))
@@ -583,7 +586,7 @@ def operator_sales_export(request):
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 writer.writerow([])
                 
-                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'PVP', 'Total Ventas'])
+                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'Stock Valorizado', 'PVP', 'Total Ventas'])
                 
                 for product in product_sales_data:
                     writer.writerow([
@@ -591,6 +594,7 @@ def operator_sales_export(request):
                         product['product'],
                         product['quantity'],
                         product['stock'],
+                        round(product['stock_value'], 2),
                         product['price'],
                         product['total']
                     ])
@@ -1884,7 +1888,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         return "\n".join(lines)
     
     # Headers para ranking de productos
-    headers = ['#', 'Producto', 'Cantidad', 'Stock cierre', 'PVP', 'Total Ventas']
+    headers = ['#', 'Producto', 'Cantidad', 'Stock cierre', 'Stock Valorizado', 'PVP', 'Total Ventas']
     
     # Table data
     table_data = [headers]
@@ -1899,22 +1903,25 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
             wrap_text(product['product']),  # Aplicar wrapping de texto
             str(product['quantity']),  # Entero sin formato
             str(product['stock']),      # Entero sin formato
+            money_cell(product['stock_value']),
             money_cell(product['price']),
             money_cell(product['total'])
         ])
     
     # Add summary row
+    total_stock_value = sum(p['stock_value'] for p in product_sales_data)
     table_data.append([
         '',
         'Total General',
         str(total_quantity),  # Entero sin formato
         '',
+        money_cell(total_stock_value, bold=True),
         '',
         money_cell(grand_total, bold=True)  # Usar grand_total calculado anteriormente
     ])
     
     # Create table with optimized column widths
-    sales_table = Table(table_data, colWidths=[0.5*inch, 2.2*inch, 0.8*inch, 0.8*inch, 1.1*inch, 1.1*inch])
+    sales_table = Table(table_data, colWidths=[0.45*inch, 1.85*inch, 0.7*inch, 0.7*inch, 1.0*inch, 0.9*inch, 1.0*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
