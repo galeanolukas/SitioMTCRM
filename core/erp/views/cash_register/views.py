@@ -19,6 +19,82 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def sale_payment_parts(sale):
+    """Desglosa el total de la venta por método de pago real.
+    Las ventas combinadas se reparten según payment_details."""
+    method = sale.payment_method
+    if method == 'combined':
+        parts = {}
+        breakdown = sale.payment_details or []
+        if isinstance(breakdown, dict):
+            breakdown = breakdown.get('payments') or [
+                {'method': m, 'amount': breakdown.get(m, 0)}
+                for m in ('cash', 'card', 'transfer', 'mp', 'check')
+                if breakdown.get(m)
+            ]
+        if isinstance(breakdown, list):
+            for payment in breakdown:
+                if isinstance(payment, dict):
+                    m = payment.get('method', '')
+                    amt = Decimal(str(payment.get('amount_final') or payment.get('amount', 0)))
+                    parts[m] = parts.get(m, Decimal('0')) + amt
+        return parts
+    return {method: Decimal(str(sale.total))} if method else {}
+
+
+def compute_sales_totals(company_id, start_date, end_date):
+    """Totales de ventas CONFIRMADAS por método de pago real en el rango de fechas."""
+    sales_qs = Sale.objects.filter(
+        date_joined__date__range=(start_date, end_date),
+        company_id=company_id,
+        is_budget=False,
+        status='confirmed',
+    )
+    totals = {}
+    for s in sales_qs:
+        for m, amt in sale_payment_parts(s).items():
+            totals[m] = totals.get(m, Decimal('0')) + amt
+    return totals
+
+
+def discount_sale_from_closed_registers(sale):
+    """Resta los montos de una venta anulada de las cajas cerradas cuyo cierre
+    la había contabilizado. Las cajas abiertas no necesitan ajuste: sus totales
+    se calculan en vivo y ya excluyen ventas canceladas."""
+    from core.erp.sync_utils import sync_cash_register_immediately
+    sale_date = timezone.localtime(sale.date_joined).date()
+    reg_field = {'cash': 'cash_sales', 'card': 'card_sales',
+                 'transfer': 'transfer_sales', 'mp': 'mp_sales'}
+    regs = CashRegister.objects.filter(
+        company_id=sale.company_id, is_closed=True, date__lte=sale_date
+    ).order_by('date')
+    for reg in regs:
+        # La caja cierra cuando se abre la siguiente; el snapshot incluyó la
+        # venta si ocurrió antes de ese cierre dentro del rango de fechas.
+        nxt = CashRegister.objects.filter(
+            company_id=sale.company_id, date__gt=reg.date
+        ).order_by('date').first()
+        close_time = nxt.created_at if nxt else reg.updated_at
+        if sale.date_joined > close_time:
+            continue
+        if sale_date > timezone.localtime(close_time).date():
+            continue
+        parts = sale_payment_parts(sale)
+        touched = False
+        for m, field in reg_field.items():
+            amt = parts.get(m)
+            if amt:
+                setattr(reg, field, (getattr(reg, field) or Decimal('0')) - amt)
+                touched = True
+        if touched:
+            reg.is_synced = False
+            reg.save(update_fields=list(reg_field.values()) + ['is_synced'])
+            try:
+                sync_cash_register_immediately(reg.id)
+            except Exception as sync_e:
+                logger.warning(f'Error al sincronizar caja {reg.id} tras anular venta: {sync_e}')
+
+
 class CashRegisterListView(LoginRequiredMixin, ValidatePermissionRequiredMixin, ListView):
     model = CashRegister
     template_name = 'cash_register/list.html'
@@ -340,50 +416,15 @@ class CashRegisterCloseView(LoginRequiredMixin, ValidatePermissionRequiredMixin,
         # Usar la empresa de la caja para consistencia con la vista de detalle
         company_id = cash_register.company_id
 
-        # Base de ventas para la empresa de la caja (si está abierta, desde la apertura hasta hoy)
-        if cash_register.is_closed:
-            sales_qs = Sale.objects.filter(date_joined__date=cash_register_date, company_id=company_id, is_budget=False)
-        else:
-            sales_qs = Sale.objects.filter(
-                date_joined__date__range=(cash_register_date, timezone.localdate()),
-                company_id=company_id,
-                is_budget=False,
-            )
-
-        # Calcular totales de ventas por forma de pago
-        cash_total = sales_qs.filter(payment_method='cash').aggregate(total=Sum('total'))['total'] or 0
-        card_total = sales_qs.filter(payment_method='card').aggregate(total=Sum('total'))['total'] or 0
-        transfer_total = sales_qs.filter(payment_method='transfer').aggregate(total=Sum('total'))['total'] or 0
-        mp_total = sales_qs.filter(payment_method='mp').aggregate(total=Sum('total'))['total'] or 0
-        check_total = sales_qs.filter(payment_method='check').aggregate(total=Sum('total'))['total'] or 0
-        debt_total = sales_qs.filter(payment_method='debt').aggregate(total=Sum('total'))['total'] or 0
-
-        # Desglosar ventas combinadas
-        combined_sales = sales_qs.filter(payment_method='combined')
-        for sale in combined_sales:
-            if sale.payment_details:
-                payment_breakdown = sale.payment_details
-                if isinstance(payment_breakdown, list):
-                    for payment in payment_breakdown:
-                        if isinstance(payment, dict):
-                            method = payment.get('method', '')
-                            amount = Decimal(str(payment.get('amount_final') or payment.get('amount', 0)))
-                            if method == 'cash':
-                                cash_total += amount
-                            elif method == 'card':
-                                card_total += amount
-                            elif method == 'transfer':
-                                transfer_total += amount
-                            elif method == 'mp':
-                                mp_total += amount
-                            elif method == 'check':
-                                check_total += amount
-                elif isinstance(payment_breakdown, dict):
-                    cash_total += Decimal(str(payment_breakdown.get('cash', 0)))
-                    card_total += Decimal(str(payment_breakdown.get('card', 0)))
-                    transfer_total += Decimal(str(payment_breakdown.get('transfer', 0)))
-                    mp_total += Decimal(str(payment_breakdown.get('mp', 0)))
-                    check_total += Decimal(str(payment_breakdown.get('check', 0)))
+        # Totales de ventas CONFIRMADAS por forma de pago (las anuladas no cuentan;
+        # las combinadas se desglosan en sus métodos componentes)
+        sales_totals = compute_sales_totals(company_id, cash_register_date, timezone.localdate())
+        cash_total = sales_totals.get('cash', 0)
+        card_total = sales_totals.get('card', 0)
+        transfer_total = sales_totals.get('transfer', 0)
+        mp_total = sales_totals.get('mp', 0)
+        check_total = sales_totals.get('check', 0)
+        debt_total = sales_totals.get('debt', 0)
 
         # Calcular gastos por método de pago (si está abierta, desde la apertura hasta hoy)
         if cash_register.is_closed:

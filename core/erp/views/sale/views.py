@@ -1750,6 +1750,17 @@ class SaleDeleteView(LoginRequiredMixin, ValidatePermissionRequiredMixin, Delete
                 self.object.status = 'cancelled'
                 self.object.synced_to_server = False
                 self.object.save(update_fields=['status', 'synced_to_server'])
+
+                # Descontar la venta de las cajas cerradas que la contabilizaron,
+                # para que el cierre refleje la plata real (las abiertas ya se
+                # recalculan en vivo excluyendo ventas canceladas)
+                try:
+                    from core.erp.views.cash_register.views import discount_sale_from_closed_registers
+                    discount_sale_from_closed_registers(self.object)
+                except Exception as reg_err:
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        f'No se pudo descontar venta {self.object.id} de cajas cerradas: {reg_err}')
         except Exception as e:
             data['error'] = str(e)
         return JsonResponse(data)
