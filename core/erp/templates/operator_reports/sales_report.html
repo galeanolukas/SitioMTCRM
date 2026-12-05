@@ -450,8 +450,8 @@ function displayProductsReport(data) {
             <th>Producto</th>
             <th>Cantidad Vendida</th>
             <th>Stock al cierre</th>
-            <th>Stock Valorizado</th>
             <th>PVP</th>
+            <th>Stock Valorizado</th>
             <th>Total Ventas</th>
         </tr>
     `);
@@ -466,8 +466,8 @@ function displayProductsReport(data) {
         <tr class="font-weight-bold bg-success text-white">
             <td colspan="3">Total General</td>
             <td></td>
-            <td class="text-right">$${totalStockValue.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
             <td></td>
+            <td class="text-right">$${totalStockValue.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
             <td class="text-right">$${grandTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
         </tr>
     `);
@@ -486,8 +486,8 @@ function displayProductsReport(data) {
                     <td>${product.product}</td>
                     <td class="text-right">${product.quantity.toLocaleString('es-AR')}</td>
                     <td class="text-right">${product.stock.toLocaleString('es-AR')}</td>
-                    <td class="text-right">$${(product.stock_value || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                     <td class="text-right">$${product.price.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+                    <td class="text-right">$${(product.stock_value || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                     <td class="text-right">$${product.total.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                 </tr>
             `;

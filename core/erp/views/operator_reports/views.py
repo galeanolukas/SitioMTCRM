@@ -586,7 +586,7 @@ def operator_sales_export(request):
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 writer.writerow([])
                 
-                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'Stock Valorizado', 'PVP', 'Total Ventas'])
+                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
                 
                 for product in product_sales_data:
                     writer.writerow([
@@ -594,8 +594,8 @@ def operator_sales_export(request):
                         product['product'],
                         product['quantity'],
                         product['stock'],
-                        round(product['stock_value'], 2),
                         product['price'],
+                        round(product['stock_value'], 2),
                         product['total']
                     ])
                 
@@ -1888,7 +1888,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         return "\n".join(lines)
     
     # Headers para ranking de productos
-    headers = ['#', 'Producto', 'Cantidad', 'Stock cierre', 'Stock Valorizado', 'PVP', 'Total Ventas']
+    headers = ['#', 'Producto', 'Cantidad', 'Stock cierre', 'PVP', 'Stock Valorizado', 'Total Ventas']
     
     # Table data
     table_data = [headers]
@@ -1903,8 +1903,8 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
             wrap_text(product['product']),  # Aplicar wrapping de texto
             str(product['quantity']),  # Entero sin formato
             str(product['stock']),      # Entero sin formato
-            money_cell(product['stock_value']),
             money_cell(product['price']),
+            money_cell(product['stock_value']),
             money_cell(product['total'])
         ])
     
@@ -1915,8 +1915,8 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         'Total General',
         str(total_quantity),  # Entero sin formato
         '',
-        money_cell(total_stock_value, bold=True),
         '',
+        money_cell(total_stock_value, bold=True),
         money_cell(grand_total, bold=True)  # Usar grand_total calculado anteriormente
     ])
     
