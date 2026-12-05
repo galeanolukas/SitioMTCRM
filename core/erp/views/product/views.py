@@ -3073,9 +3073,12 @@ class StockMovementListView(ValidatePermissionRequiredMixin, LoginRequiredMixin,
         context['list_url'] = reverse_lazy('erp:stock_movement_list')
         context['entity'] = 'Movimientos'
         context['movement_types'] = StockMovement.MOVEMENT_TYPES
+        users_qs = StockMovement.objects.filter(user__isnull=False)
+        active_cid = get_active_company_id(self.request)
+        if active_cid:
+            users_qs = users_qs.filter(company_id=active_cid)
         context['movement_users'] = (
-            StockMovement.objects
-            .filter(user__isnull=False)
+            users_qs
             .values_list('user_id', 'user__username', 'user__first_name', 'user__last_name')
             .distinct()
             .order_by('user__username')
