@@ -162,3 +162,23 @@ ahora — el sistema dice 112; si da 122, las 10 nunca salieron.
 - **Timezone verificado**: las 17 ventas post-21:00 ART (ráfaga del 28/11,
   $3.015.000) caen en el día local correcto — el fix del 13/11 funciona.
   Las cajas agrupan por fecha de negocio local.
+
+## 11. Ciclo anterior verificado: +135 del 20/11 → 26/11 (cierre perfecto)
+
+| Día | Apertura | Eventos | Cierre |
+|---|---|---|---|
+| 20/11 | 0 | +135 carga 19:06 → 17 ventas −44 (#6946 de −25), fiado cta 355 −2, anulada +1 (#6951) | 89 |
+| 21/11 | 89 | 18 ventas −41, fiados ctas 356 (−4), 358 (−1), 359 (−1) | 42 |
+| 22/11 | 42 | domingo | 42 |
+| 23/11 | 42 | 16 ventas −21, fiado cta 362 −1 | 20 |
+| 24/11 | 20 | 2 ventas −2, fiados ctas 366 (−1), 367 (−5), 373 (−1); CC anulada/re-hecha neto correcto | 10 |
+| 25/11 | 10 | sin movimientos | 10 |
+| 26/11 | 10 | #7123 −1 → #7140 −9 (19:54) | **0** |
+
+**135 cargadas = 119 vendidas netas + 16 fiadas netas → 0 exacto, sin ajuste.**
+
+Contraste clave: el ciclo 20/11 cerró en cero solo por salidas registradas;
+el ciclo 27/11 necesitó un ajuste −10 para cerrar. Si las cargas venían bien
+(en el ciclo 20/11 el proceso funcionó), el −10 apunta a: carga 27/11
+sobrestimada O 10 salidas sin registro ESA semana (que además tuvo 154
+cajas en 5 días vs 135 en 7 — el doble de exposición a salidas informales).
