@@ -205,7 +205,7 @@ def build_summary(sales, start_date, end_date, company_id, user=None):
         'cuentas_abiertas': abiertas.count(),
         'top_deudores': [
             {'nombre': (c.employee.get_full_name() or c.employee.username) if c.employee else '-',
-             'debe': _f(c.total - sum(float(p.amount) for p in c.payments.all()))}
+             'debe': _f(float(c.total or 0) - sum(float(p.amount) for p in c.payments.all()))}
             for c in abiertas.order_by('-total')[:5]
         ],
     }
