@@ -41,7 +41,7 @@
                                     <option value="payment">Por Método de Pago</option>
                                     <option value="products">Ranking de Productos</option>
                                     <option value="fiscal">Detalle Fiscal (IVA/AFIP)</option>
-                                    <option value="ai_analysis">Análisis Inteligente (IA)</option>
+                                    <option value="ai_analysis">Análisis Inteligente (IA) — en desarrollo</option>
                                 </select>
                             </div>
                         </div>
@@ -576,6 +576,7 @@ function displayAIReport(data) {
             ${esc(a.resumen)}
         </div>`;
     }
+    html += '<div class="alert alert-warning mb-3"><i class="fas fa-tools"></i> <strong>Formato en desarrollo</strong> — el análisis IA está en prueba; verificá los números en los otros formatos antes de decidir.</div>';
     html += seccion('Alertas', 'fa-exclamation-triangle', 'danger', a.alertas);
     html += seccion('Observaciones', 'fa-chart-line', 'info', a.observaciones);
     html += seccion('Recomendaciones', 'fa-lightbulb', 'success', a.recomendaciones);

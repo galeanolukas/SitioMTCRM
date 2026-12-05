@@ -48,7 +48,7 @@ def build_summary(sales, start_date, end_date, company_id, user=None):
     """Resumen agregado del período para mandarle al modelo (compacto).
     Atado a la empresa activa y al usuario que lo solicita."""
     from core.erp.models import (Company, DetSale, DetEmployeeAccount,
-                                 EmployeeAccountSale, Product, StockMovement)
+                                 EmployeeAccountSale, Product, Sale, StockMovement)
     from django.db.models import F
     from core.erp.views.cash_register.views import sale_payment_parts
 
@@ -228,6 +228,67 @@ def build_summary(sales, start_date, end_date, company_id, user=None):
         'productos_en_negativo': [{'producto': n, 'stock': float(s)} for n, s in negativos],
     }
 
+    # Control de stock: conciliar unidades por comprobante vs movimientos de stock.
+    # Detecta: ventas que no descontaron, movimientos sin venta, anulaciones sin devolución.
+    mov_sale = {m['product_id']: -float(m['q'] or 0) for m in
+                movs.filter(movement_type='sale', sale_id__isnull=False)
+                    .values('product_id').annotate(q=Sum('quantity'))}
+    mov_cc = {m['product_id']: -float(m['q'] or 0) for m in
+              movs.filter(movement_type='employee_account')
+                  .values('product_id').annotate(q=Sum('quantity'))}
+    mov_cancel = {m['product_id']: float(m['q'] or 0) for m in
+                  movs.filter(movement_type='sale_cancel')
+                      .values('product_id').annotate(q=Sum('quantity'))}
+
+    vendidas = {r['prod__id']: float(r['total_quantity'] or 0) for r in
+                (DetSale.objects.filter(sale__in=sales)
+                 .exclude(sale__payment_method='debt')
+                 .exclude(sale_id__in=cobro_ids)
+                 .values('prod__id').annotate(total_quantity=Sum('cant')))}
+    fiadas_qs = DetEmployeeAccount.objects.filter(employee_account__is_cancelled=False)
+    if company_id:
+        fiadas_qs = fiadas_qs.filter(employee_account__company_id=company_id)
+    if start_date and end_date:
+        fiadas_qs = fiadas_qs.filter(employee_account__date_joined__date__range=[start_date, end_date])
+    fiadas_u = {r['prod__id']: float(r['total_quantity'] or 0)
+                for r in fiadas_qs.values('prod__id').annotate(total_quantity=Sum('cant'))}
+
+    # Anulaciones del período: unidades devueltas esperadas vs sale_cancel
+    anul_ctrl = Sale.objects.filter(is_budget=False, status='cancelled',
+                                    date_joined__date__range=[start_date, end_date])
+    if company_id:
+        anul_ctrl = anul_ctrl.filter(company_id=company_id)
+    anul_det = {r['prod_id']: float(r['q'] or 0) for r in
+                DetSale.objects.filter(sale__in=anul_ctrl)
+                .values('prod_id').annotate(q=Sum('cant'))}
+
+    desfases = []
+    for pid in set(list(vendidas) + list(mov_sale) + list(fiadas_u) + list(mov_cc) + list(anul_det) + list(mov_cancel)):
+        diffs = []
+        v, m = vendidas.get(pid, 0), mov_sale.get(pid, 0)
+        if abs(v - m) > 0.01:
+            diffs.append('vendidas %g vs descontadas %g' % (v, m))
+        f, c = fiadas_u.get(pid, 0), mov_cc.get(pid, 0)
+        if abs(f - c) > 0.01:
+            diffs.append('fiadas %g vs descontadas %g' % (f, c))
+        a, r = anul_det.get(pid, 0), mov_cancel.get(pid, 0)
+        if abs(a - r) > 0.01:
+            diffs.append('anuladas %g vs devueltas %g' % (a, r))
+        if diffs:
+            try:
+                nombre = Product.objects.get(id=pid).name
+            except Product.DoesNotExist:
+                nombre = 'producto %s' % pid
+            desfases.append({'producto': nombre, 'diferencias': '; '.join(diffs)})
+
+    control_stock = {
+        'productos_con_desfase': len(desfases),
+        'detalle': desfases[:6],
+        'nota': ('Compara unidades por comprobante (venta/fiado/anulación) con '
+                 'movimientos reales de stock. Desfase = mercadería movida sin '
+                 'registro o registro sin movimiento.'),
+    }
+
     # Patrones: ventas por día de semana y por hora, anulaciones
     por_dia = defaultdict(lambda: [0, 0.0])
     por_hora = defaultdict(lambda: [0, 0.0])
@@ -264,6 +325,7 @@ def build_summary(sales, start_date, end_date, company_id, user=None):
         'categorias': categorias,
         'cuentas_corrientes': cc,
         'stock': stock,
+        'control_stock': control_stock,
         'patrones': {
             'dias_fuertes': [{'dia': d, 'ventas': c, 'total': _f(t)} for d, (c, t) in top_dias],
             'horas_pico': [{'hora': '%02d:00' % h, 'ventas': c, 'total': _f(t)} for h, (c, t) in top_horas],
