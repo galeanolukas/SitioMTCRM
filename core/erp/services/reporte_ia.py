@@ -149,7 +149,10 @@ def build_summary(sales, start_date, end_date, company_id, user=None):
     # los pagos de mercadería (ej. "camión") salen como gasto pero en realidad
     # se convirtieron en stock — sin este dato el resultado parece pérdida.
     def _stock_valorizado(fecha):
-        prods = list(prod_qs.values('id', 'stock', 'pvp'))
+        inv = Product.objects.all()
+        if company_id:
+            inv = inv.filter(company_id=company_id)
+        prods = list(inv.values('id', 'stock', 'pvp'))
         ids = [p['id'] for p in prods]
         smap = {}
         if fecha:
