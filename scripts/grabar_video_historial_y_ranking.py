@@ -51,6 +51,10 @@ SCENARIOS = {
         'output': 'tutorial_ranking_productos.mp4',
         'intro': 'CÓMO VER VENDIDOS, STOCK Y STOCK VALORIZADO — Ranking de Productos — Acro Activo',
     },
+    'ingresado': {
+        'output': 'tutorial_ranking_ingresado.mp4',
+        'intro': 'NUEVA COLUMNA "INGRESADO" — cuánto entró, cuándo y cómo se cargó — Acro Activo',
+    },
 }
 
 # Cursor rojo en cada click + barra de subtitulo fija abajo.
@@ -245,6 +249,53 @@ def run_ranking(p, session_key):
     save_video(context, browser, scn['output'])
 
 
+def run_ingresado(p, session_key):
+    scn = SCENARIOS['ingresado']
+    browser, context, page = open_browser(p, session_key)
+
+    page.goto(BASE_URL + '/erp/dashboard/')
+    page.wait_for_load_state('networkidle')
+    caption(page, scn['intro'])
+    pause(page, 3500)
+
+    caption(page, 'IMPORTANTE — Si no se ve la columna nueva, recargar con Ctrl + F5')
+    pause(page, 4000)
+
+    caption(page, 'PASO 1 — Menú Reportes → Reporte de Ventas')
+    nav_sidebar(page, 'fa-chart-bar', 'Reporte de Ventas')
+    page.wait_for_url('**/erp/operator/sales/**')
+    pause(page, 2500)
+
+    caption(page, 'PASO 2 — Período (ej: Últimos 7 días) + Formato "Ranking de Productos"')
+    page.select_option('#report_type', value='weekly')
+    pause(page, 1000)
+    page.select_option('#report_format', value='products')
+    pause(page, 1500)
+    page.check('#only_sold')
+    pause(page, 1200)
+
+    caption(page, 'PASO 3 — Generar')
+    page.click('button:has-text("Generar")')
+    page.wait_for_selector('#sales-tbody tr', state='visible')
+    pause(page, 3000)
+
+    caption(page, 'INGRESADO = total de cajas que entraron en el período')
+    pause(page, 3500)
+
+    caption(page, 'Abajo del total: fecha y hora de la última carga · Manual o Remito · cuánto había')
+    pause(page, 4500)
+
+    caption(page, '"(×2 cargas)" = el producto tuvo más de una entrada en el período')
+    pause(page, 3500)
+
+    caption(page, '"—" = no entró mercadería de ese producto en el período')
+    pause(page, 3500)
+
+    caption(page, 'LISTO — Si la columna no aparece: Ctrl + F5 para recargar la página')
+    pause(page, 4000)
+    save_video(context, browser, scn['output'])
+
+
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else 'all'
     os.makedirs(RAW_DIR, exist_ok=True)
@@ -259,6 +310,8 @@ def main():
             run_historial(p, session_key)
         if which in ('ranking', 'all'):
             run_ranking(p, session_key)
+        if which in ('ingresado', 'all'):
+            run_ingresado(p, session_key)
 
 
 if __name__ == '__main__':
