@@ -107,12 +107,13 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         inv_qs = inv_qs.filter(cat_id=category_id)
     products = list(inv_qs)
 
+    prod_ids = [p.id for p in products]
+
     # 5. Stock al cierre del período, reconstruido desde StockMovement:
     #    último movimiento <= end_date -> stock_after; si no hay, el primero
     #    posterior -> stock_before; si nunca tuvo movimientos -> stock actual.
     stock_map = {}
     if end_date:
-        prod_ids = [p.id for p in products]
         for m in StockMovement.objects.filter(
                 product_id__in=prod_ids, created_at__date__lte=end_date
         ).order_by('created_at', 'id').values('product_id', 'stock_after'):
@@ -121,6 +122,30 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
                 product_id__in=prod_ids, created_at__date__gt=end_date
         ).order_by('created_at', 'id').values('product_id', 'stock_before'):
             stock_map.setdefault(m['product_id'], float(m['stock_before']))
+
+    # 6. Stock ingresado en el período: cargas manuales, remitos procesados,
+    #    cargas rápidas, importaciones, syncs y transferencias. No cuenta
+    #    devoluciones (anulaciones) ni ediciones: solo mercadería que entró.
+    ENTRY_TYPES = ('manual', 'remito', 'quick_add', 'import', 'sync', 'transfer')
+    ENTRY_LABELS = {
+        'manual': 'Manual', 'remito': 'Remito', 'quick_add': 'Carga rápida',
+        'import': 'Importación', 'sync': 'Sync', 'transfer': 'Transfer.',
+    }
+    entry_map = {}
+    entry_qs = StockMovement.objects.filter(
+        product_id__in=prod_ids, movement_type__in=ENTRY_TYPES, quantity__gt=0)
+    if company_id:
+        entry_qs = entry_qs.filter(company_id=company_id)
+    if start_date and end_date:
+        entry_qs = entry_qs.filter(created_at__date__range=[start_date, end_date])
+    for m in entry_qs.order_by('created_at', 'id').values(
+            'product_id', 'quantity', 'created_at', 'movement_type', 'stock_before'):
+        e = entry_map.setdefault(m['product_id'], {'qty': 0.0, 'loads': 0})
+        e['qty'] += float(m['quantity'])
+        e['loads'] += 1
+        e['last_at'] = m['created_at']
+        e['last_type'] = m['movement_type']
+        e['last_before'] = float(m['stock_before'])
 
     product_sales_data = []
     for product in products:
@@ -135,6 +160,21 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
             'total': float(ps.get('total_sales') or 0),
             'stock': int(round(stock_end)),
             'stock_value': stock_end * pvp
+        })
+        ent = entry_map.get(product.id)
+        stock_in = int(round(ent['qty'])) if ent else 0
+        if ent:
+            detail = '%s · %s · había %d' % (
+                timezone.localtime(ent['last_at']).strftime('%d/%m %H:%M'),
+                ENTRY_LABELS.get(ent['last_type'], ent['last_type']),
+                round(ent['last_before']))
+            if ent['loads'] > 1:
+                detail += ' (×%d cargas)' % ent['loads']
+        else:
+            detail = ''
+        product_sales_data[-1].update({
+            'stock_in': stock_in,
+            'stock_in_detail': detail,
         })
 
     if only_sold:
@@ -615,13 +655,15 @@ def operator_sales_export(request):
                     writer.writerow(['Filtro: solo productos con ventas'])
                 writer.writerow([])
                 
-                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
+                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Ingresado', 'Detalle ingreso', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
                 
                 for product in product_sales_data:
                     writer.writerow([
                         product['rank'],
                         product['product'],
                         product['quantity'],
+                        product['stock_in'],
+                        product['stock_in_detail'],
                         product['stock'],
                         product['price'],
                         round(product['stock_value'], 2),
@@ -632,7 +674,7 @@ def operator_sales_export(request):
                 total_quantity = sum(p['quantity'] for p in product_sales_data)
                 
                 writer.writerow([])
-                writer.writerow(['Total General', '', total_quantity, '', '', grand_total])
+                writer.writerow(['Total General', '', total_quantity, '', '', '', '', '', grand_total])
                 
                 return response
             
@@ -1920,26 +1962,31 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         return "\n".join(lines)
     
     # Headers para ranking de productos
-    headers = ['#', 'Producto', 'Cantidad', 'Stock cierre', 'PVP', 'Stock Valorizado', 'Total Ventas']
-    
+    headers = ['#', 'Producto', 'Cantidad', 'Ingresado', 'Stock cierre', 'PVP', 'Stock Valorizado', 'Total Ventas']
+
     # Table data
     table_data = [headers]
-    
+
     total_quantity = 0
-    
+
     for product in product_sales_data:
         total_quantity += product['quantity']
-        
+        if product.get('stock_in', 0) > 0:
+            in_cell = '+%d\n%s' % (product['stock_in'], product['stock_in_detail'])
+        else:
+            in_cell = '-'
+
         table_data.append([
             f"#{product['rank']}",
             wrap_text(product['product']),  # Aplicar wrapping de texto
             str(product['quantity']),  # Entero sin formato
+            in_cell,
             str(product['stock']),      # Entero sin formato
             money_cell(product['price']),
             money_cell(product['stock_value']),
             money_cell(product['total'])
         ])
-    
+
     # Add summary row
     total_stock_value = sum(p['stock_value'] for p in product_sales_data)
     table_data.append([
@@ -1948,12 +1995,13 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         str(total_quantity),  # Entero sin formato
         '',
         '',
+        '',
         money_cell(total_stock_value, bold=True),
         money_cell(grand_total, bold=True)  # Usar grand_total calculado anteriormente
     ])
-    
+
     # Create table with optimized column widths para A4 landscape
-    sales_table = Table(table_data, colWidths=[0.5*inch, 3.5*inch, 1.0*inch, 1.1*inch, 1.6*inch, 1.3*inch, 1.5*inch])
+    sales_table = Table(table_data, colWidths=[0.5*inch, 2.7*inch, 0.85*inch, 1.55*inch, 0.9*inch, 1.3*inch, 1.25*inch, 1.45*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
