@@ -1719,7 +1719,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         return HttpResponse("Error: ReportLab no está instalado. Instale con: pip install reportlab", content_type='text/plain')
     
     from django.http import HttpResponse
-    from reportlab.lib.pagesizes import letter, A4
+    from reportlab.lib.pagesizes import letter, A4, landscape
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch
@@ -1759,7 +1759,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
     response['Content-Disposition'] = f'attachment; filename="ranking_productos_{start_date}_al_{end_date}.pdf"'
     
     buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
     
     styles = getSampleStyleSheet()
     
@@ -1862,7 +1862,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
             return ''
         return f"{amount:,.2f}"
     
-    def wrap_text(text, max_length=30):
+    def wrap_text(text, max_length=48):
         """Divide el texto en líneas si es más largo que max_length caracteres"""
         if not text or len(text) <= max_length:
             return text
@@ -1920,8 +1920,8 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         money_cell(grand_total, bold=True)  # Usar grand_total calculado anteriormente
     ])
     
-    # Create table with optimized column widths
-    sales_table = Table(table_data, colWidths=[0.45*inch, 1.85*inch, 0.7*inch, 0.7*inch, 1.0*inch, 0.9*inch, 1.0*inch])
+    # Create table with optimized column widths para A4 landscape
+    sales_table = Table(table_data, colWidths=[0.5*inch, 3.5*inch, 1.0*inch, 1.1*inch, 1.6*inch, 1.3*inch, 1.5*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
