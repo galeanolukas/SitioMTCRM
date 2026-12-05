@@ -58,6 +58,15 @@ correcto; lo que falla es el sistema o la forma de cargarlo.
 | El faltante de alas era real | Segundo conteo 13 (cámara+heladera) | Era error de conteo |
 | Diferencia ranking vista vs PDF | Misma función `get_product_ranking_data` — datos idénticos | Nunca existió |
 
+## 5a. Ranking: columna "Stock al cierre" (commit ed637f71, deployado 04/12)
+
+- Antes mostraba el stock de HOY sin importar el período filtrado.
+- Ahora `get_product_ranking_data` reconstruye el stock al cierre del período
+  desde `StockMovement`: último movimiento ≤ end_date → `stock_after`; si no
+  hay, primer movimiento posterior → `stock_before`; si nunca tuvo → stock actual.
+- Verificado prod: 27/11 → 11 vendidas / stock 139; 28/11 → 46 / 93;
+  27/11→03/12 → 140 / 0. Aplica a vista web, CSV y PDF del ranking.
+
 ## 5. Causa raíz de los informes que no cerraban (YA ARREGLADO, commit 6a80e79e + c8b2578f)
 
 - Planilla (método de pago) contaba plata/tickets del día; el fiado no crea
