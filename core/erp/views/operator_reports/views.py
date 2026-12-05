@@ -5,7 +5,7 @@ from core.erp.mixins import ValidatePermissionRequiredMixin, get_active_company_
 from django.db.models import Sum, Count, F
 from django.utils import timezone
 from datetime import datetime, timedelta
-from core.erp.models import Sale, Company, DetSale, Category, EmployeeAccountSale, DetEmployeeAccount, Product
+from core.erp.models import Sale, Company, DetSale, Category, EmployeeAccountSale, DetEmployeeAccount, Product, StockMovement
 from core.erp.utils.pdf_utils import fmt_money_ar
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
@@ -105,9 +105,25 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         inv_qs = inv_qs.filter(company_id=company_id)
     if category_id:
         inv_qs = inv_qs.filter(cat_id=category_id)
+    products = list(inv_qs)
+
+    # 5. Stock al cierre del período, reconstruido desde StockMovement:
+    #    último movimiento <= end_date -> stock_after; si no hay, el primero
+    #    posterior -> stock_before; si nunca tuvo movimientos -> stock actual.
+    stock_map = {}
+    if end_date:
+        prod_ids = [p.id for p in products]
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__lte=end_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_after'):
+            stock_map[m['product_id']] = float(m['stock_after'])
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__gt=end_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_before'):
+            stock_map.setdefault(m['product_id'], float(m['stock_before']))
 
     product_sales_data = []
-    for product in inv_qs:
+    for product in products:
         ps = sold_map.get(product.id, {})
         product_sales_data.append({
             'rank': 0,
@@ -115,7 +131,7 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
             'quantity': int(round(float(ps.get('total_quantity') or 0))),
             'price': float(product.pvp or 0),
             'total': float(ps.get('total_sales') or 0),
-            'stock': int(round(float(product.stock or 0)))
+            'stock': int(round(stock_map.get(product.id, float(product.stock or 0))))
         })
 
     product_sales_data.sort(key=lambda x: (-x['quantity'], x['product']))
@@ -567,7 +583,7 @@ def operator_sales_export(request):
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 writer.writerow([])
                 
-                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock Actual', 'PVP', 'Total Ventas'])
+                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Stock al cierre', 'PVP', 'Total Ventas'])
                 
                 for product in product_sales_data:
                     writer.writerow([
@@ -1868,7 +1884,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         return "\n".join(lines)
     
     # Headers para ranking de productos
-    headers = ['#', 'Producto', 'Cantidad', 'Stock', 'PVP', 'Total Ventas']
+    headers = ['#', 'Producto', 'Cantidad', 'Stock cierre', 'PVP', 'Total Ventas']
     
     # Table data
     table_data = [headers]
