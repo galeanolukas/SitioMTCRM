@@ -564,3 +564,13 @@ Fix:
   dejó intacto: sus snapshots se computan en el POS local de Pablo y no se
   puede verificar a distancia si incluían las ventas (las vistas en vivo
   ya muestran valores correctos).
+
+## 05/12 — Usuario Peña (jefe, emp10)
+
+Creado por el usuario en producción. Configurado: grupos `operadores` + `admin_empresa`
+(82 perms — nivel Yasmin + Libro IVA, empresa, pricelists, delete proveedores/cashmovements).
+`is_staff=False` (sin /admin/ — evita borrados que salteen la lógica del ERP) y
+`is_superuser=False` (suscripciones solo para superuser). company_id=10.
+Fix mismo día: filtro "usuario" en `/erp/stock-movement/list/` ahora limita a
+usuarios con movimientos de la empresa activa (antes listaba usuarios de todas
+las empresas — aparecía Pablo/djp para AcroActivo). Commit `d2f5df56`.
