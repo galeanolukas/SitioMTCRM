@@ -41,6 +41,7 @@
                                     <option value="payment">Por Método de Pago</option>
                                     <option value="products">Ranking de Productos</option>
                                     <option value="fiscal">Detalle Fiscal (IVA/AFIP)</option>
+                                    <option value="ai_analysis">Análisis Inteligente (IA)</option>
                                 </select>
                             </div>
                         </div>
@@ -198,6 +199,9 @@
                     </div>
                 </div>
 
+                <!-- Reporte IA -->
+                <div id="ai-report" style="display: none;"></div>
+
                 <!-- Observaciones y Conformidad -->
                 <div id="observations-section" style="display: none;" class="mt-4">
                     <div class="row">
@@ -321,7 +325,10 @@ $(document).ready(function() {
     
     // Mostrar/ocultar checkbox "Solo productos con ventas" según el formato
     $('#report_format').on('change', function() {
-        $('#only-sold-row').toggle($(this).val() === 'products');
+        const fmt = $(this).val();
+        $('#only-sold-row').toggle(fmt === 'products');
+        // Sin exportación para el análisis IA
+        $('.export-buttons-container').closest('.row').toggle(fmt !== 'ai_analysis');
     });
 
     // Initialize state
@@ -333,8 +340,12 @@ function getReport() {
     const formData = $('#report-form').serialize();
     
     // Show loading
+    const fmtSel = $('#report_format').val();
+    $('#loading p').text(fmtSel === 'ai_analysis'
+        ? 'Analizando con IA (puede tardar unos segundos)...'
+        : 'Cargando reporte...');
     $('#loading').show();
-    $('#report-table, #empty-state, #observations-section').hide();
+    $('#report-table, #empty-state, #observations-section, #ai-report').hide();
     
     $.ajax({
         url: '{% url "erp:operator_sales_report" %}',
@@ -367,6 +378,8 @@ function displayReport(data) {
     if (data.report_format === 'products') {
         // Mostrar reporte de ranking de productos
         displayProductsReport(data);
+    } else if (data.report_format === 'ai_analysis') {
+        displayAIReport(data);
     } else if (data.report_format === 'fiscal') {
         displayFiscalReport(data);
     } else {
@@ -516,6 +529,40 @@ function displayProductsReport(data) {
         $('#report-table').show();
         $('#observations-section').hide();  // Ocultar observaciones para ranking de productos
     }
+}
+
+function displayAIReport(data) {
+    const a = data.analysis || {};
+    const esc = (t) => $('<div>').text(t || '').html();
+    const seccion = (titulo, icono, color, items) => {
+        if (!items || items.length === 0) return '';
+        return `<div class="card mb-3">
+            <div class="card-header bg-${color} text-white">
+                <strong><i class="fas ${icono}"></i> ${titulo}</strong>
+            </div>
+            <ul class="list-group list-group-flush">
+                ${items.map(i => `<li class="list-group-item">${esc(i)}</li>`).join('')}
+            </ul>
+        </div>`;
+    };
+
+    let html = '';
+    if (a.resumen) {
+        html += `<div class="alert alert-secondary">
+            <strong><i class="fas fa-robot"></i> Análisis IA — período ${data.start_date} al ${data.end_date}</strong><br>
+            ${esc(a.resumen)}
+        </div>`;
+    }
+    html += seccion('Alertas', 'fa-exclamation-triangle', 'danger', a.alertas);
+    html += seccion('Observaciones', 'fa-chart-line', 'info', a.observaciones);
+    html += seccion('Recomendaciones', 'fa-lightbulb', 'success', a.recomendaciones);
+    html += '<p class="text-muted"><small><i class="fas fa-robot"></i> Generado por IA a partir de los datos agregados del período. Verificá los números en los otros formatos antes de decidir.</small></p>';
+    if (!html.trim()) {
+        html = '<div class="alert alert-warning">La IA no devolvió contenido para este período.</div>';
+    }
+
+    $('#report-table, #empty-state, #observations-section').hide();
+    $('#ai-report').html(html).show();
 }
 
 function displayPaymentReport(data) {

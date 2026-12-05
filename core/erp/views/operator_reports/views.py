@@ -215,8 +215,25 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                 if category_id:
                     sales = sales.filter(detsale__prod__cat_id=category_id).distinct()
                 
+                # Si el formato es análisis IA, generar resumen + llamada al modelo
+                if report_format == 'ai_analysis':
+                    try:
+                        from core.erp.services.reporte_ia import build_summary, analizar
+                        summary = build_summary(sales, start_date, end_date, active_cid)
+                        analysis = analizar(summary)
+                        data = {
+                            'success': True,
+                            'report_format': 'ai_analysis',
+                            'analysis': analysis,
+                            'summary_ventas': summary['ventas'],
+                            'start_date': start_date,
+                            'end_date': end_date
+                        }
+                    except Exception as e:
+                        data = {'success': False, 'error': f'Error al generar análisis IA: {str(e)}'}
+
                 # Si el formato es ranking de productos, calcular agrupación por producto
-                if report_format == 'products':
+                elif report_format == 'products':
                     try:
                         product_sales_data, grand_total = get_product_ranking_data(
                             sales, start_date, end_date, company_id=active_cid, category_id=category_id,
