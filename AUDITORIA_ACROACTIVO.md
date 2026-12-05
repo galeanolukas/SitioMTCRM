@@ -1,0 +1,94 @@
+# Auditoría Acro Activo (empresa 10) — pata muslo / alas / fiados
+
+Registro de datos verificados del proceso. Todo número fue chequeado contra la
+base de producción (`erp.multiliderestech.online`, VPS 148.230.73.167).
+Fecha de referencia del servidor: diciembre 2026.
+
+**Objetivo**: llegar al correcto funcionamiento del sistema — informes sin datos
+incorrectos + eliminar faltantes. Ya está probado que el stock físico está
+correcto; lo que falla es el sistema o la forma de cargarlo.
+
+---
+
+## 1. Estado verificado del ledger (StockMovement existe desde el 12/11)
+
+- PATA MUSLO x15 ficha única: **90348** (SOY IQF) — 188 movimientos auditados.
+- ALAS x15 ficha única: **90351** (SOY) — 92 movimientos; AVEGUAY 90328 sigue
+  activa con 19 movs (duplicado pendiente de unificar).
+- Todo `sale` / `employee_account` / `sale_cancel` / `manual` queda con
+  `stock_before` → `stock_after`, usuario, nota y hora.
+- Ventas anteriores al 12/11 NO tienen movimientos (el ledger no existía) —
+  por eso fichas ZZ DUP viejas tienen ventas históricas sin movimientos.
+
+## 2. Carga y drenaje de pata muslo x15 (semana 27/11→03/12)
+
+| Fecha | Evento | Stock |
+|---|---|---|
+| 26/11 19:54 | Venta deja ficha en 0 (última del lote de 135 del 20/11) | 0 |
+| **27/11 19:57:27** | **Carga manual +150** (formulario, sin remito) | 150 |
+| 27/11 20:26→ | primeras ventas reales | 139 cierre |
+| 28/11 | −38 vendidas, −8 fiadas | 93 |
+| 30/11 | −22 vendidas, +2 anuladas | 73 |
+| 01/12 | −42 vendidas, −1 fiada, +2 anuladas | 32 |
+| 02/12 | −8 vendidas, −6 fiadas | 18 |
+| 03/12 | −8 vendidas, **−10 ajuste conteo** (faltante real) | 0 |
+| 04/12 | — | **0** |
+
+- Esperado según sistema: 12 — físico contado: 2 → **faltante real ~10 cajas**
+  (~$400.000) que salieron sin ticket ni fiado.
+- Todas las cajas registradas salieron a $43.000 exactas; medios de pago normales.
+- Fiadas tienen titular: ctas 378 Ariadna (1), 379 Pollería Águila (7),
+  383 SUFI (1), 384 Braian (1), 385 Pollería Águila (1), 386 Marisa Orquera (4).
+
+## 3. Alas x15 (90351): sin faltante real
+
+- +80 (27/11) − 63 vendidas − 7 fiadas = 10 esperado.
+- Primer conteo (8, solo cámara) → ajuste −10 ficticio; segundo conteo
+  (13, cámara + heladera) → +11. **El "faltante" era mercadería en la heladera.**
+- Stock 04/12: 8 (tras vender 3 más). Regla: contar cámara + heladera juntas.
+
+## 4. Hipótesis descartadas (verificadas una por una)
+
+| Hipótesis | Verificación | Resultado |
+|---|---|---|
+| Yasmin vendió stock que no tenía en sistema antes de la carga del 27/11 | Único ticket pre-carga: #7144 09:49 = cobro cta 356 (Jorge Meza, fiada 21/11, no toca stock). Primera venta real 20:26, post-carga. Movimientos con `stock_before ≤ 0`: **0**. Ventana ficha en 0 (26/11 19:54→27/11 19:57): **0 movimientos** | **DESCARTADA** — nunca vendió cajas fantasma |
+| Ventas a precio raro / medio de pago sospechoso | 135 cajas todas a $43.000 exactas; métodos efvo/MP/combinado/tarjeta todos íntegros | Descartada |
+| Anulaciones que no devuelven stock | #7231, #7271, #7294 → las 3 devolvieron correctamente (+2, +2, +2 bruto) | Descartada |
+| Faltante escondido en ficha SSEBA | 90370 cargó +80 el 13/11 y drenó a 0 el 18/11 (38 movs); 90369 nunca tuvo stock; ambas en 0 al cerrar | Descartada |
+| El faltante de alas era real | Segundo conteo 13 (cámara+heladera) | Era error de conteo |
+| Diferencia ranking vista vs PDF | Misma función `get_product_ranking_data` — datos idénticos | Nunca existió |
+
+## 5. Causa raíz de los informes que no cerraban (YA ARREGLADO, commit 6a80e79e + c8b2578f)
+
+- Planilla (método de pago) contaba plata/tickets del día; el fiado no crea
+  ticket hasta el cobro → día del fiado "hueco", día del cobro "inflado".
+- Fix deployado: filas de fiados con titular, columna "Cobros CC",
+  línea de cierre `ventas + fiados = ranking`, PDF landscape.
+- Fórmula verificada exacta los 5 días hábiles:
+  `planilla − cobros CC + fiados del día = ranking` (en $ y en unidades).
+
+## 6. Faltante real confirmado — el problema a atacar
+
+- **~10 cajas de pata muslo salieron del depósito sin registro** (fiado de
+  palabra / venta no cargada / consumo). No es error de cálculo del sistema.
+- Pata muslo es el artículo de mayor rotación (140 cajas/semana registradas):
+  donde más fácil sale mercadería "de palabra".
+
+## 7. Informes generados (videos_tutoriales/)
+
+- `informe_fix_reportes_fiados_cobros.pdf` — Nro 9: problema, prueba y solución.
+- `informe_ventas_diarias_patamuslo_alas.pdf` — Nro 10: ventas + stock día a día.
+- `tickets_patamuslo_28-11.pdf` y `tickets_patamuslo_27-11_al_03-12.pdf` —
+  detalle ticket por ticket (anulados rojo, cobros CC verde).
+- `informe_rendicion_patamuslo_alas.pdf` — Nro 8: rendición de caja.
+
+## 8. Pendientes / siguientes verificaciones
+
+- [ ] Unificación del resto de duplicados (grupo A listo; grupo B espera
+      respuesta de Yasmin sobre marcas NOELMA/AVEGUAY/SOY/SSEBA intercambiables).
+- [ ] Alas: AVEGUAY 90328 vs SOY 90351 aún conviven (19 vs 92 movs).
+- [ ] Muslo x3kg: dos fichas activas (90257 y 90262) vendiendo en paralelo.
+- [ ] Proceso para salidas informales: ¿bloquear despacho sin ticket/fiado?
+      Regla ya propuesta: todo lo que sale pasa por POS o cuenta corriente.
+- [ ] Revisar si otras cargas "manuales" (+135 del 20/11, +150 del 27/11)
+      corresponden a remito/factura real o a conteo.
