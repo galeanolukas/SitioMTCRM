@@ -118,3 +118,47 @@ minuto después de pagar la 385 — ciclo normal de mayorista.
       Regla ya propuesta: todo lo que sale pasa por POS o cuenta corriente.
 - [ ] Revisar si otras cargas "manuales" (+135 del 20/11, +150 del 27/11)
       corresponden a remito/factura real o a conteo.
+
+## 9. Forense final del faltante (04/12) — todo descartado en DB
+
+Ronda de verificación completa sobre la ventana 27/11→04/12:
+
+- **Ventas sin movimiento de stock**: ninguna — todas las líneas "sin
+  movimiento" son cobros de CC (la mercadería ya se descontó al fiar).
+  Incluido #7289 con ficha ZZ DUP 90370 = cobro de cta 351 (fiada 18/11).
+- **Anulaciones con pata muslo**: solo 3 (#7231, #7271, #7294), todas con
+  `sale_cancel` correcto. #7294 tiene ventana física de 21 min (máximo
+  2 cajas de las 10).
+- **CC anuladas en el período**: ninguna (las únicas son de octubre).
+- **Corte de ledger**: único salto −13 el 12/11 (día del deploy, antes de
+  que el ledger capturara ventas) — histórico, no de esta semana.
+- **Stock negativo en fichas**: ninguno — nadie cobró pata muslo por otra
+  ficha.
+- **Remitos**: el último cargado es #147 (12/11, sigue pending) — TODAS las
+  cargas desde entonces fueron números tipeados a mano, sin comprobante.
+- **Facturas del 04/12 verificadas**: A00121-00004482 (125 pata muslo + 50
+  alas + 12 cogote + 12 enercop8 + 8 carne mec + 9 milanesa 5kg + 20
+  milanesa 6kg + 10 menudos) y A00121-00004501 (10 suprema AVEGUAY) —
+  Jazmín cargó las 9 líneas exactas y en las fichas correctas (incluida la
+  trampa AVEGUAY vs NOELMA y Enercop Nº8 vs Nº9).
+
+### Conclusión matemática del faltante
+
+`error_de_carga + salidas_sin_registro = 10` — indistinguible desde el
+sistema. Hipótesis vivas en orden: (1) la carga +150 del 27/11 fue ~140
+real (sin remito, tipeada); (2) el conteo del 03/12 erró hacia abajo (ese
+mismo día el primer conteo de alas dijo −10 y el recuento encontró +11);
+(3) salidas de palabra sin comprobante. Prueba definitiva: contar físico
+ahora — el sistema dice 112; si da 122, las 10 nunca salieron.
+
+## 10. Bugs encontrados y corregidos en la auditoría
+
+- **Cierre de caja inflado por anulaciones** (04/12, commits 977e41ab +
+  a98a6e1a): `form_valid` guardaba totales sin filtrar `status='confirmed'`
+  → la caja del 01/12 reportaba $180.000 de más (#7294 −149k cash, #7316
+  −31k mp contada en dos cajas por el cierre al día siguiente). Fix:
+  snapshot solo `confirmed` + descuento automático al anular en
+  `SaleDeleteView`. Cajas históricas emp10 corregidas al centavo.
+- **Timezone verificado**: las 17 ventas post-21:00 ART (ráfaga del 28/11,
+  $3.015.000) caen en el día local correcto — el fix del 13/11 funciona.
+  Las cajas agrupan por fecha de negocio local.

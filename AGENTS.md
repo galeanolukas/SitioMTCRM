@@ -535,3 +535,32 @@ Verificado en producción con RequestFactory: 28/11 → 41 filas
 (37 tickets + 4 fiados), ventas $4.330.000 + fiados $831.000 =
 $5.161.000 = ranking. 02/12 → cobros CC $1.393.000 separados,
 ventas reales del día $746.000.
+
+## 04/12 — Fix cierre de caja: anuladas inflaban los totales (commits 977e41ab + a98a6e1a)
+
+Auditoría AcroActivo descubrió $180.000 ficticios en la caja del 01/12:
+`form_valid` del cierre (`cash_register/views.py`) computaba los totales
+guardados SIN filtrar `status='confirmed'` (las vistas sí lo hacían → la
+preview se veía bien pero el snapshot quedaba inflado). Además las cajas
+cierran recién al abrir la del día siguiente → una venta podía contarse en
+dos cierres (ej. #7316 en cajas 376 y 379).
+
+Fix:
+
+- `compute_sales_totals()` + `sale_payment_parts()`: helpers de módulo que
+  unifican totales por método real con desglose de combinadas (incluye el
+  formato `{'payments':[...]}` de cobros CC que el código viejo ignoraba).
+- `form_valid` usa el helper → solo `confirmed` en el snapshot.
+- `discount_sale_from_closed_registers(sale)`: al anular, descuenta la
+  venta de las cajas cerradas que la contabilizaron (el cierre ≈ created_at
+  de la siguiente caja). Las abiertas no necesitan ajuste (totales vivos).
+- Guardia: descuento solo si el cierre está a ≤5 días de la venta — las
+  cajas #59–#339 fueron migradas en masa el 29/10/2026 y su `created_at`
+  NO es la apertura real (falso positivo para ventas viejas).
+- Llamada desde `SaleDeleteView.post` tras marcar `cancelled` (venta local
+  + remota anulada antes, igual que siempre).
+- Retro-fix en producción: corregidas cajas emp10 #370 (−75k/−75k),
+  #374 (−86k), #376 (−149k/−31k), #379 (−31k), #380 (−22k/−40k). emp7 se
+  dejó intacto: sus snapshots se computan en el POS local de Pablo y no se
+  puede verificar a distancia si incluían las ventas (las vistas en vivo
+  ya muestran valores correctos).
