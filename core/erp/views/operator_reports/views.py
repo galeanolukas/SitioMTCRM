@@ -123,6 +123,21 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         ).order_by('created_at', 'id').values('product_id', 'stock_before'):
             stock_map.setdefault(m['product_id'], float(m['stock_before']))
 
+    # 5b. Stock al INICIO del período (misma técnica, espejo): último
+    #    movimiento < start_date -> stock_after; si no hay, el primero del
+    #    período -> stock_before. Es el número base para que la fila
+    #    reconcilie a simple vista: inicio + ingresado - vendidas +/- otros.
+    stock_start_map = {}
+    if start_date:
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__lt=start_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_after'):
+            stock_start_map[m['product_id']] = float(m['stock_after'])
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__gte=start_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_before'):
+            stock_start_map.setdefault(m['product_id'], float(m['stock_before']))
+
     # 6. Stock ingresado en el período: cargas manuales, remitos procesados,
     #    cargas rápidas, importaciones, syncs y transferencias. No cuenta
     #    devoluciones (anulaciones) ni ediciones: solo mercadería que entró.
@@ -162,20 +177,30 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         anul_nd_map[r['prod_id']] = {'qty': float(r['q'] or 0), 'tickets': set()}
     for d in anul_dets.values('prod_id', 'sale_id'):
         anul_nd_map[d['prod_id']]['tickets'].add(d['sale_id'])
+    # Devoluciones por anulación: solo netean contra las ventas anuladas
+    # del período; las que vienen de tickets más viejos suman stock acá y
+    # hay que mostrarlas aparte o la fila no reconcilia.
+    dev_ant_map = {}
     cancel_qs = StockMovement.objects.filter(
         product_id__in=prod_ids, movement_type='sale_cancel', quantity__gt=0)
     if company_id:
         cancel_qs = cancel_qs.filter(company_id=company_id)
     if start_date and end_date:
         cancel_qs = cancel_qs.filter(created_at__date__range=[start_date, end_date])
-    for m in cancel_qs.values('product_id').annotate(q=Sum('quantity')):
-        if m['product_id'] in anul_nd_map:
-            anul_nd_map[m['product_id']]['qty'] -= float(m['q'] or 0)
+    for m in cancel_qs.values('product_id', 'sale_id', 'quantity'):
+        pid, sid, q = m['product_id'], m['sale_id'], float(m['quantity'] or 0)
+        nd = anul_nd_map.get(pid)
+        if nd and sid in nd['tickets']:
+            nd['qty'] -= q  # devolución de una anulada del período: netea
+        else:
+            dev_ant_map[pid] = dev_ant_map.get(pid, 0.0) + q  # dev. de venta vieja
 
     product_sales_data = []
     for product in products:
         ps = sold_map.get(product.id, {})
         stock_end = stock_map.get(product.id, float(product.stock or 0))
+        # Sin movimientos registrados el stock no cambió: inicio = cierre.
+        stock_start = stock_start_map.get(product.id, stock_end)
         pvp = float(product.pvp or 0)
         product_sales_data.append({
             'rank': 0,
@@ -184,6 +209,7 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
             'price': pvp,
             'total': float(ps.get('total_sales') or 0),
             'stock': int(round(stock_end)),
+            'stock_start': int(round(stock_start)),
             'stock_value': stock_end * pvp
         })
         ent = entry_map.get(product.id)
@@ -204,12 +230,23 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
             'stock_in_detail': detail,
         })
         nd = anul_nd_map.get(product.id)
-        if nd and nd['qty'] > 0.01:
+        anul_nd_qty = nd['qty'] if nd and nd['qty'] > 0.01 else 0
+        if anul_nd_qty:
             tickets = ' #' + ', #'.join(str(t) for t in sorted(nd['tickets']))
             product_sales_data[-1].update({
-                'cancelled_noreturn': int(round(nd['qty'])),
-                'cancelled_noreturn_detail': '−%d anulada s/dev (%s)' % (round(nd['qty']), tickets),
+                'cancelled_noreturn': int(round(anul_nd_qty)),
+                'cancelled_noreturn_detail': '−%d anulada s/dev (%s)' % (round(anul_nd_qty), tickets),
             })
+        dev_ant = dev_ant_map.get(product.id, 0.0)
+        if dev_ant > 0.01:
+            product_sales_data[-1]['dev_ant_detail'] = '+%d dev. anulación ant.' % round(dev_ant)
+        # Residual: lo que movió el stock y no es ingreso/venta/anulada/dev.
+        # (ajustes manuales, ediciones de venta, transferencias salientes…)
+        # Si no es cero se muestra para que la fila reconcilie siempre.
+        qty_f = float(ps.get('total_quantity') or 0)
+        residual = (stock_end - stock_start) - (stock_in + dev_ant - qty_f - anul_nd_qty)
+        if abs(residual) > 0.5:
+            product_sales_data[-1]['other_moves_detail'] = '%+d otros mov.' % round(residual)
 
     if only_sold:
         product_sales_data = [p for p in product_sales_data if p['quantity'] > 0]
@@ -689,9 +726,10 @@ def operator_sales_export(request):
                     writer.writerow(['Filtro: solo productos con ventas'])
                 writer.writerow([])
                 
-                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Anuladas s/dev', 'Ingresado', 'Detalle ingreso', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
+                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Anuladas s/dev', 'Ingresado', 'Detalle ingreso', 'Stock inicio', 'Stock al cierre', 'Otros mov.', 'PVP', 'Stock Valorizado', 'Total Ventas'])
                 
                 for product in product_sales_data:
+                    otros = ' '.join(filter(None, [product.get('dev_ant_detail', ''), product.get('other_moves_detail', '')]))
                     writer.writerow([
                         product['rank'],
                         product['product'],
@@ -699,7 +737,9 @@ def operator_sales_export(request):
                         product.get('cancelled_noreturn', 0),
                         product['stock_in'],
                         product['stock_in_detail'],
+                        product['stock_start'],
                         product['stock'],
+                        otros,
                         product['price'],
                         round(product['stock_value'], 2),
                         product['total']
@@ -709,7 +749,7 @@ def operator_sales_export(request):
                 total_quantity = sum(p['quantity'] for p in product_sales_data)
                 
                 writer.writerow([])
-                writer.writerow(['Total General', '', total_quantity, '', '', '', '', '', '', grand_total])
+                writer.writerow(['Total General', '', total_quantity, '', '', '', '', '', '', '', '', grand_total])
                 
                 return response
             
@@ -2014,17 +2054,20 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         else:
             in_cell = '-'
 
+        qty_cell = str(product['quantity'])
         if product.get('cancelled_noreturn', 0) > 0:
-            qty_cell = '%d\n(-%d anul.\ns/dev)' % (product['quantity'], product['cancelled_noreturn'])
-        else:
-            qty_cell = str(product['quantity'])
+            qty_cell += '\n(-%d anul.\ns/dev)' % product['cancelled_noreturn']
+        if product.get('dev_ant_detail'):
+            qty_cell += '\n(%s)' % product['dev_ant_detail'].replace(' dev. anulación ant.', ' dev.\nanul. ant.')
+        if product.get('other_moves_detail'):
+            qty_cell += '\n(%s)' % product['other_moves_detail'].replace(' otros mov.', ' otros\nmov.')
 
         table_data.append([
             f"#{product['rank']}",
             wrap_text(product['product']),  # Aplicar wrapping de texto
             qty_cell,
             in_cell,
-            str(product['stock']),      # Entero sin formato
+            '%d\ninicio %d' % (product['stock'], product['stock_start']),
             money_cell(product['price']),
             money_cell(product['stock_value']),
             money_cell(product['total'])

@@ -516,16 +516,19 @@ function displayProductsReport(data) {
             const inCell = product.stock_in > 0
                 ? `<strong>+${product.stock_in}</strong><br><small class="text-muted">${product.stock_in_detail}</small>`
                 : '—';
-            const qtyCell = product.cancelled_noreturn
-                ? `${product.quantity.toLocaleString('es-AR')}<br><small class="text-warning">${product.cancelled_noreturn_detail}</small>`
-                : product.quantity.toLocaleString('es-AR');
+            const qtyNotes = [product.cancelled_noreturn_detail, product.dev_ant_detail, product.other_moves_detail]
+                .filter(Boolean)
+                .map(t => `<small class="text-warning">${t}</small>`)
+                .join('<br>');
+            const qtyCell = `${product.quantity.toLocaleString('es-AR')}${qtyNotes ? '<br>' + qtyNotes : ''}`;
+            const stockCell = `${product.stock.toLocaleString('es-AR')}<br><small class="text-muted">inicio ${product.stock_start}</small>`;
             const row = `
                 <tr>
                     <td class="text-center"><strong>#${product.rank}</strong></td>
                     <td>${product.product}</td>
                     <td class="text-right">${qtyCell}</td>
                     <td class="text-right">${inCell}</td>
-                    <td class="text-right">${product.stock.toLocaleString('es-AR')}</td>
+                    <td class="text-right">${stockCell}</td>
                     <td class="text-right">$${product.price.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                     <td class="text-right">$${(product.stock_value || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                     <td class="text-right">$${product.total.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
