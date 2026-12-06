@@ -147,6 +147,31 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         e['last_type'] = m['movement_type']
         e['last_before'] = float(m['stock_before'])
 
+    # 7. Unidades de ventas ANULADAS sin devolución de stock: el operador
+    #    marcó "la mercadería no volvió" (ej: ticket recargado con otro
+    #    método de pago). Salieron del depósito pero no cuentan en
+    #    Cantidad Vendida: sin mostrarlas la fila no reconcilia.
+    anul_nd_map = {}
+    anul_dets = DetSale.objects.filter(
+        sale__status='cancelled', sale__is_budget=False, prod_id__in=prod_ids)
+    if company_id:
+        anul_dets = anul_dets.filter(sale__company_id=company_id)
+    if start_date and end_date:
+        anul_dets = anul_dets.filter(sale__date_joined__date__range=[start_date, end_date])
+    for r in anul_dets.values('prod_id').annotate(q=Sum('cant')):
+        anul_nd_map[r['prod_id']] = {'qty': float(r['q'] or 0), 'tickets': set()}
+    for d in anul_dets.values('prod_id', 'sale_id'):
+        anul_nd_map[d['prod_id']]['tickets'].add(d['sale_id'])
+    cancel_qs = StockMovement.objects.filter(
+        product_id__in=prod_ids, movement_type='sale_cancel', quantity__gt=0)
+    if company_id:
+        cancel_qs = cancel_qs.filter(company_id=company_id)
+    if start_date and end_date:
+        cancel_qs = cancel_qs.filter(created_at__date__range=[start_date, end_date])
+    for m in cancel_qs.values('product_id').annotate(q=Sum('quantity')):
+        if m['product_id'] in anul_nd_map:
+            anul_nd_map[m['product_id']]['qty'] -= float(m['q'] or 0)
+
     product_sales_data = []
     for product in products:
         ps = sold_map.get(product.id, {})
@@ -178,6 +203,13 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
             'stock_in': stock_in,
             'stock_in_detail': detail,
         })
+        nd = anul_nd_map.get(product.id)
+        if nd and nd['qty'] > 0.01:
+            tickets = ' #' + ', #'.join(str(t) for t in sorted(nd['tickets']))
+            product_sales_data[-1].update({
+                'cancelled_noreturn': int(round(nd['qty'])),
+                'cancelled_noreturn_detail': '−%d anulada s/dev (%s)' % (round(nd['qty']), tickets),
+            })
 
     if only_sold:
         product_sales_data = [p for p in product_sales_data if p['quantity'] > 0]
@@ -657,13 +689,14 @@ def operator_sales_export(request):
                     writer.writerow(['Filtro: solo productos con ventas'])
                 writer.writerow([])
                 
-                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Ingresado', 'Detalle ingreso', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
+                writer.writerow(['Ranking', 'Producto', 'Cantidad Vendida', 'Anuladas s/dev', 'Ingresado', 'Detalle ingreso', 'Stock al cierre', 'PVP', 'Stock Valorizado', 'Total Ventas'])
                 
                 for product in product_sales_data:
                     writer.writerow([
                         product['rank'],
                         product['product'],
                         product['quantity'],
+                        product.get('cancelled_noreturn', 0),
                         product['stock_in'],
                         product['stock_in_detail'],
                         product['stock'],
@@ -676,7 +709,7 @@ def operator_sales_export(request):
                 total_quantity = sum(p['quantity'] for p in product_sales_data)
                 
                 writer.writerow([])
-                writer.writerow(['Total General', '', total_quantity, '', '', '', '', '', grand_total])
+                writer.writerow(['Total General', '', total_quantity, '', '', '', '', '', '', grand_total])
                 
                 return response
             
@@ -1981,10 +2014,15 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
         else:
             in_cell = '-'
 
+        if product.get('cancelled_noreturn', 0) > 0:
+            qty_cell = '%d\n(-%d anul.\ns/dev)' % (product['quantity'], product['cancelled_noreturn'])
+        else:
+            qty_cell = str(product['quantity'])
+
         table_data.append([
             f"#{product['rank']}",
             wrap_text(product['product']),  # Aplicar wrapping de texto
-            str(product['quantity']),  # Entero sin formato
+            qty_cell,
             in_cell,
             str(product['stock']),      # Entero sin formato
             money_cell(product['price']),
