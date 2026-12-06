@@ -2955,34 +2955,29 @@
     }
   });
 
-  // Anular venta desde el POS: primero pregunta si la mercadería volvió
-  var posAnularSaleId = null;
-  var posAnularBtn = null;
-
+  // Anular venta desde el POS sin salir de la pagina
   $(document).on('click', '.btn-anular-venta', function(e) {
     e.preventDefault();
-    posAnularSaleId = $(this).data('sale-id');
-    posAnularBtn = $(this);
-    $('#posAnularVentaInfo').text($(this).data('sale-info') || ('Venta #' + posAnularSaleId));
-    new bootstrap.Modal(document.getElementById('anularVentaModal')).show();
-  });
+    const saleId = $(this).data('sale-id');
+    const saleInfo = $(this).data('sale-info');
+    const $btn = $(this);
 
-  $(document).on('click', '#btnPosCorregirTicket', function() {
-    if (posAnularSaleId) {
-      location.href = '/erp/sale/update/' + posAnularSaleId + '/';
+    if (!confirm('¿Anular la venta?\n\n' + saleInfo)) {
+      return;
     }
-  });
 
-  function posAnularPost(restore) {
-    if (!posAnularSaleId) return;
-    const $btn = posAnularBtn;
-    bootstrap.Modal.getInstance(document.getElementById('anularVentaModal')).hide();
+    const volvio = confirm(
+      '¿La mercadería volvió al depósito/heladera?\n\n' +
+      'ACEPTAR = SÍ volvió (sigue acá o la voy a recargar como venta nueva) → el stock regresa al inventario\n\n' +
+      'CANCELAR = NO volvió (ya se entregó al cliente) → el stock queda descontado'
+    );
+
     $btn.prop('disabled', true).find('i').removeClass('fa-ban').addClass('fa-spinner fa-spin');
 
     $.ajax({
-      url: '/erp/sale/delete/' + posAnularSaleId + '/',
+      url: '/erp/sale/delete/' + saleId + '/',
       type: 'POST',
-      data: { csrfmiddlewaretoken: csrftoken(), restore_stock: restore },
+      data: { csrfmiddlewaretoken: csrftoken(), restore_stock: volvio ? 'yes' : 'no' },
       success: function(resp) {
         if (resp.error) {
           showToast('error', 'Error al anular: ' + resp.error);
@@ -2997,10 +2992,7 @@
         $btn.prop('disabled', false).find('i').removeClass('fa-spinner fa-spin').addClass('fa-ban');
       }
     });
-  }
-
-  $(document).on('click', '#btnPosAnularDevuelve', function() { posAnularPost('yes'); });
-  $(document).on('click', '#btnPosAnularSinDevolver', function() { posAnularPost('no'); });
+  });
 
   // Exponer función global para ver detalle de venta
   window.viewSaleDetail = function(saleId) {
