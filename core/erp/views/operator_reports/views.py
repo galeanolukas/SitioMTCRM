@@ -123,18 +123,6 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         ).order_by('created_at', 'id').values('product_id', 'stock_before'):
             stock_map.setdefault(m['product_id'], float(m['stock_before']))
 
-    # 5b. Stock al INICIO del período (misma reconstrucción, espejo del 5).
-    stock_start_map = {}
-    if start_date:
-        for m in StockMovement.objects.filter(
-                product_id__in=prod_ids, created_at__date__lt=start_date
-        ).order_by('created_at', 'id').values('product_id', 'stock_after'):
-            stock_start_map[m['product_id']] = float(m['stock_after'])
-        for m in StockMovement.objects.filter(
-                product_id__in=prod_ids, created_at__date__gte=start_date
-        ).order_by('created_at', 'id').values('product_id', 'stock_before'):
-            stock_start_map.setdefault(m['product_id'], float(m['stock_before']))
-
     # 6. Stock ingresado en el período: cargas manuales, remitos procesados,
     #    cargas rápidas, importaciones, syncs y transferencias. No cuenta
     #    devoluciones (anulaciones) ni ediciones: solo mercadería que entró.
@@ -176,12 +164,12 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         ent = entry_map.get(product.id)
         stock_in = int(round(ent['qty'])) if ent else 0
         if ent:
-            # "había" = stock al inicio del período (no al momento de la carga),
-            # para que siempre cierre: había + ingresado - vendidas = stock cierre
-            detail = '%s · %s · había %d' % (
+            # "había N al cargar" = stock justo antes de la última entrada:
+            # toda la celda describe el mismo evento (cuándo/cómo/qué había)
+            detail = '%s · %s · había %d al cargar' % (
                 timezone.localtime(ent['last_at']).strftime('%d/%m %H:%M'),
                 ENTRY_LABELS.get(ent['last_type'], ent['last_type']),
-                round(stock_start_map.get(product.id, float(product.stock or 0))))
+                round(ent['last_before']))
             if ent['loads'] > 1:
                 detail += ' (×%d cargas)' % ent['loads']
         else:
@@ -189,7 +177,6 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
         product_sales_data[-1].update({
             'stock_in': stock_in,
             'stock_in_detail': detail,
-            'stock_start': int(round(stock_start_map.get(product.id, float(product.stock or 0)))),
         })
 
     if only_sold:
@@ -1990,7 +1977,7 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
             # Detalle en lineas cortas para que entre en la columna del PDF
             in_cell = '+%d\n%s' % (
                 product['stock_in'],
-                product['stock_in_detail'].replace(' · ', '\n', 1))
+                product['stock_in_detail'].replace(' · ', '\n'))
         else:
             in_cell = '-'
 
