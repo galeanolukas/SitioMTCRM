@@ -591,3 +591,17 @@ pasar `'reasoning': {'enabled': False}` en el payload — sin eso el modelo
 razona y nunca emite el JSON. Verificado end-to-end con datos reales.
 El balance incluye variación de inventario (pagos de camión = stock, no pérdida)
 y el resumen lleva generado_por + empresa del usuario.
+
+## 05/12 — Corrección #7477 + columna "Ingresado" y nota "anulada s/dev" en ranking
+
+- Ranking de productos: columna **Ingresado** (total + fecha/hora última carga +
+  Manual/Remito + "había N al cargar" = stock antes de la última entrada) y nota
+  **"−N anulada s/dev (#ticket)"** bajo Cantidad Vendida cuando una venta anulada
+  no devolvió stock (las tres salidas: web, CSV, PDF).
+- **Ticket #7477** (05/12, $317.000, MP) anulado con "no volvió" y recargado como
+  #7486 en efectivo → doble descuento (−3 PM, −2 alas, −2 patitas vs físico).
+  Corregido: devolución `sale_cancel` diferida aplicada (stock: PM 80→83, alas
+  36→38, patitas 90327 0→2). Regla para Yasmin: **anular para recargar =
+  "sí volvió"; mercadería entregada sin ticket válido = "no volvió"**.
+- Verificado que el faltante fantasma de 10 PM (27/11→03/12) NO se explica por
+  anuladas sin devolución: todas las anuladas de esa ventana devolvieron stock.
