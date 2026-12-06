@@ -75,7 +75,9 @@
     setTimeout(function() {
       document.querySelectorAll('.alert.alert-dismissible').forEach(function(el){
         var closeBtn = el.querySelector('[data-bs-dismiss="alert"]');
-        if (closeBtn) { closeBtn.click(); } else { el.remove(); }
+        // Solo cerrar alertas con botón propio; las confirmaciones (ej. anular
+        // venta) no tienen botón y deben quedar visibles hasta que el usuario decida.
+        if (closeBtn) { closeBtn.click(); }
       });
     }, 7000);
 

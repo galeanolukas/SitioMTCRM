@@ -55,6 +55,11 @@ SCENARIOS = {
         'output': 'tutorial_ranking_ingresado.mp4',
         'intro': 'NUEVA COLUMNA "INGRESADO" — cuánto entró, cuándo y cómo se cargó — Acro Activo',
     },
+    'anular': {
+        'output': 'tutorial_anular_venta.mp4',
+        'intro': 'CÓMO ANULAR UNA VENTA SIN ROMPER EL STOCK — Acro Activo',
+        'sale_id': 7486,  # la venta recargada real (ejemplo didáctico)
+    },
 }
 
 # Cursor rojo en cada click + barra de subtitulo fija abajo.
@@ -296,6 +301,75 @@ def run_ingresado(p, session_key):
     save_video(context, browser, scn['output'])
 
 
+def run_anular(p, session_key):
+    scn = SCENARIOS['anular']
+    browser, context, page = open_browser(p, session_key)
+    sale_id = scn['sale_id']
+
+    page.goto(BASE_URL + '/erp/dashboard/')
+    page.wait_for_load_state('networkidle')
+    caption(page, scn['intro'])
+    pause(page, 3500)
+
+    caption(page, 'PASO 1 — Menú Ventas → Ventas (listado de tickets)')
+    nav_sidebar(page, 'fa-shopping-cart', 'Ventas')
+    page.wait_for_url('**/erp/sale/list/**')
+    pause(page, 2500)
+
+    caption(page, 'PASO 2 — En la fila de la venta, el botón tachito "Anular venta"')
+    page.wait_for_selector('#data tbody tr a[title="Anular venta"]', timeout=20000)
+    search = page.locator('.dataTables_filter input').first
+    search.click()
+    search.type(str(sale_id), delay=80)
+    pause(page, 2500)
+    btn = page.locator(f'a[href$="/sale/delete/{sale_id}/"]').first
+    try:
+        btn.click(timeout=6000)
+    except Exception:
+        page.goto(BASE_URL + f'/erp/sale/delete/{sale_id}/')
+    page.wait_for_load_state('networkidle')
+    try:
+        page.wait_for_selector('#restore_yes', timeout=8000)
+    except Exception:
+        page.goto(BASE_URL + f'/erp/sale/delete/{sale_id}/')
+        page.wait_for_load_state('networkidle')
+        page.wait_for_selector('#restore_yes', timeout=8000)
+    pause(page, 2500)
+
+    caption(page, 'El sistema pregunta: ¿la mercadería volvió al depósito/heladera?')
+    pause(page, 3500)
+
+    caption(page, 'CASO A — La vas a recargar (pago/producto mal cargado) o sigue en el local → "Sí, volvió"')
+    page.evaluate("""
+      document.getElementById('restore_yes').closest('.form-check').style.cssText =
+        'background:#d4edda;border:3px solid #28a745;border-radius:8px;padding:10px;transition:all .3s';
+    """)
+    pause(page, 4500)
+
+    caption(page, 'Con "Sí, volvió" el stock REGRESA al inventario y la venta nueva lo descuenta de nuevo')
+    pause(page, 4500)
+
+    caption(page, 'CASO B — El cliente ya se llevó la mercadería y NO la recargás → "No, ya se entregó"')
+    page.evaluate("""
+      document.getElementById('restore_yes').closest('.form-check').style.cssText = '';
+      document.getElementById('restore_no').closest('.form-check').style.cssText =
+        'background:#f8d7da;border:3px solid #dc3545;border-radius:8px;padding:10px;transition:all .3s';
+    """)
+    pause(page, 4500)
+
+    caption(page, 'OJO: "No se entregó" descuenta el stock definitivamente — usar solo si la mercadería se fue sin ticket válido')
+    pause(page, 4500)
+
+    caption(page, 'En este video NO anulamos nada — solo mostramos las opciones. Apretamos Cancelar')
+    page.evaluate("document.querySelector('a[href*=\"sale/list\"]').click()")
+    page.wait_for_load_state('networkidle')
+    pause(page, 2500)
+
+    caption(page, 'REGLA — ¿La recargás o sigue en el local? → "Sí volvió" | ¿Se fue sin ticket? → "No volvió"')
+    pause(page, 5000)
+    save_video(context, browser, scn['output'])
+
+
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else 'all'
     os.makedirs(RAW_DIR, exist_ok=True)
@@ -312,6 +386,8 @@ def main():
             run_ranking(p, session_key)
         if which in ('ingresado', 'all'):
             run_ingresado(p, session_key)
+        if which in ('anular', 'all'):
+            run_anular(p, session_key)
 
 
 if __name__ == '__main__':
