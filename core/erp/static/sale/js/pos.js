@@ -2955,23 +2955,34 @@
     }
   });
 
-  // Anular venta desde el POS sin salir de la pagina
+  // Anular venta desde el POS: primero pregunta si la mercadería volvió
+  var posAnularSaleId = null;
+  var posAnularBtn = null;
+
   $(document).on('click', '.btn-anular-venta', function(e) {
     e.preventDefault();
-    const saleId = $(this).data('sale-id');
-    const saleInfo = $(this).data('sale-info');
-    const $btn = $(this);
+    posAnularSaleId = $(this).data('sale-id');
+    posAnularBtn = $(this);
+    $('#posAnularVentaInfo').text($(this).data('sale-info') || ('Venta #' + posAnularSaleId));
+    new bootstrap.Modal(document.getElementById('anularVentaModal')).show();
+  });
 
-    if (!confirm('¿Anular la venta?\n\n' + saleInfo + '\n\nEsta acción restaurará el stock y eliminará la venta.')) {
-      return;
+  $(document).on('click', '#btnPosCorregirTicket', function() {
+    if (posAnularSaleId) {
+      location.href = '/erp/sale/update/' + posAnularSaleId + '/';
     }
+  });
 
+  function posAnularPost(restore) {
+    if (!posAnularSaleId) return;
+    const $btn = posAnularBtn;
+    bootstrap.Modal.getInstance(document.getElementById('anularVentaModal')).hide();
     $btn.prop('disabled', true).find('i').removeClass('fa-ban').addClass('fa-spinner fa-spin');
 
     $.ajax({
-      url: '/erp/sale/delete/' + saleId + '/',
+      url: '/erp/sale/delete/' + posAnularSaleId + '/',
       type: 'POST',
-      data: { csrfmiddlewaretoken: csrftoken() },
+      data: { csrfmiddlewaretoken: csrftoken(), restore_stock: restore },
       success: function(resp) {
         if (resp.error) {
           showToast('error', 'Error al anular: ' + resp.error);
@@ -2986,7 +2997,10 @@
         $btn.prop('disabled', false).find('i').removeClass('fa-spinner fa-spin').addClass('fa-ban');
       }
     });
-  });
+  }
+
+  $(document).on('click', '#btnPosAnularDevuelve', function() { posAnularPost('yes'); });
+  $(document).on('click', '#btnPosAnularSinDevolver', function() { posAnularPost('no'); });
 
   // Exponer función global para ver detalle de venta
   window.viewSaleDetail = function(saleId) {

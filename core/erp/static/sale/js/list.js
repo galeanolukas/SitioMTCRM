@@ -158,8 +158,8 @@ $(function () {
                 render: function (data, type, row) {
                     var buttons = '';
                     if (row.status !== 'cancelled') {
-                        buttons += '<a href="/erp/sale/delete/' + row.id + '/" type="button" class="btn btn-danger btn-xs btn-flat" title="Anular venta"><i class="fas fa-trash-alt"></i></a> ';
-                        buttons += '<a href="/erp/sale/update/' + row.id + '/" class="btn btn-warning btn-xs btn-flat"><i class="fas fa-edit" style="color: #fafafa;"></i></a> ';
+                        buttons += '<a rel="anular" data-id="' + row.id + '" data-info="Venta #' + row.id + ' — ' + (row.cli || 'Anónimo') + ' — $' + (parseFloat(row.total) || 0).toLocaleString('es-AR') + '" type="button" class="btn btn-danger btn-xs btn-flat" title="Anular venta"><i class="fas fa-trash-alt"></i></a> ';
+                        buttons += '<a href="/erp/sale/update/' + row.id + '/" class="btn btn-warning btn-xs btn-flat" title="Corregir venta"><i class="fas fa-edit" style="color: #fafafa;"></i></a> ';
                     }
                     if (row.is_invoiced) {
                         var title = row.invoice_number ? ('PDF ' + row.invoice_number) : 'PDF';
@@ -205,6 +205,12 @@ $(function () {
     const detailRows = [];
 
     $('#data tbody')
+        .on('click', 'a[rel="anular"]', function (e) {
+            e.preventDefault();
+            window.__anularSaleId = $(this).data('id');
+            $('#anularVentaInfo').text($(this).data('info'));
+            $('#modalAnularVenta').modal('show');
+        })
         .on('click', 'a[rel="invoice"]', function () {
             var tr = tblSale.cell($(this).closest('td, li')).index();
             var data = tblSale.row(tr.row).data();

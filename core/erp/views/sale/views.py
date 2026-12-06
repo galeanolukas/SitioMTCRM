@@ -4,7 +4,8 @@ from django.urls import reverse_lazy
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, get_object_or_404
 from django import forms
-from core.erp.models import Sale, Product, DetSale, Company, Client, QuickOrder, Category, CashRegister, EmployeeAccountSale, DetEmployeeAccount, SaleVatBreakdown, CardInstallmentPlan, EmployeeAccountPayment
+from core.erp.models import Sale, Product, DetSale, Company, Client, QuickOrder, Category, CashRegister, EmployeeAccountSale, DetEmployeeAccount, SaleVatBreakdown, CardInstallmentPlan, EmployeeAccountPayment, ActivityLog
+from core.erp.choices import payment_method_choices
 from core.erp.services.stock_service import adjust_stock, log_stock_movement
 from core.erp.utils.pdf_utils import fmt_money_ar
 from django.contrib.auth import get_user_model
@@ -1565,11 +1566,31 @@ class SaleUpdateView(LoginRequiredMixin, ValidatePermissionRequiredMixin, Update
                     vents = json.loads(request.POST['vents'])
 
                     sale = self.get_object()
+                    old_payment = sale.payment_method
                     sale.date_joined = vents['date_joined']
                     sale.cli_id = vents.get('cli') or None
                     sale.subtotal = vents['subtotal']
                     sale.iva = vents['iva']
                     sale.total = vents['total']
+                    new_payment = vents.get('payment_method')
+                    if new_payment and new_payment != old_payment:
+                        valid = dict(payment_method_choices)
+                        if new_payment not in valid:
+                            raise Exception(f"Forma de pago inválida: {new_payment}")
+                        sale.payment_method = new_payment
+                        if new_payment != 'combined':
+                            sale.payment_details = {}
+                        if new_payment != 'card':
+                            sale.card_installments = None
+                            sale.card_plan = None
+                        ActivityLog.objects.create(
+                            user=request.user,
+                            action='EDIT_PAYMENT',
+                            description=f'Venta #{sale.id}: forma de pago {dict(payment_method_choices).get(old_payment, old_payment)} → {valid[new_payment]}',
+                            model_name='Sale',
+                            object_id=sale.id,
+                            company_id=get_active_company_id(request),
+                        )
                     sale.save()
                     # Restaurar stock de detalles anteriores
                     for d in sale.detsale_set.all():
@@ -1690,7 +1711,12 @@ class SaleDeleteView(LoginRequiredMixin, ValidatePermissionRequiredMixin, Delete
                 # La vista de anulación pregunta si la mercadería volvió al depósito.
                 # 'yes' = restaurar stock (devolución real); 'no' = la mercadería ya se
                 # entregó, no restaurar (evita "cajas fantasma" en el stock).
-                restore_stock = request.POST.get('restore_stock', 'yes') == 'yes'
+                # Obligatorio: el cliente (listado/POS/página) debe preguntar antes.
+                restore_param = request.POST.get('restore_stock')
+                if restore_param not in ('yes', 'no'):
+                    data['error'] = 'Falta indicar si la mercadería volvió al depósito. Actualice la página con Ctrl+F5 y reintente.'
+                    return JsonResponse(data, safe=False)
+                restore_stock = restore_param == 'yes'
 
                 if restore_stock:
                     for d in self.object.detsale_set.all():

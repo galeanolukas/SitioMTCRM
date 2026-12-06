@@ -14,5 +14,11 @@
         No, ya se entregó — <span class="text-danger">NO se devuelve el stock</span>
       </label>
     </div>
+    <div class="mt-2 small">
+      <i class="fas fa-edit text-warning"></i>
+      ¿Solo cargaste mal el ticket (forma de pago, cliente, ítems)?
+      <a href="{% url 'erp:sale_update' object.id %}">Corregir la venta sin anularla</a>
+      — mantiene el mismo número y el stock no se toca.
+    </div>
   </div>
 {% endblock name %}

@@ -461,6 +461,36 @@
   </div>
 </div>
 
+<!-- Modal anular/corregir venta -->
+<div class="modal fade" id="anularVentaModal" tabindex="-1" aria-labelledby="anularVentaLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-danger">
+        <h5 class="modal-title text-white" id="anularVentaLabel"><i class="fas fa-ban me-1"></i> Anular / corregir venta</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p id="posAnularVentaInfo" class="mb-2"></p>
+        <p class="fw-bold mb-3">¿La mercadería volvió al depósito/heladera?</p>
+        <div class="d-grid gap-2">
+          <button type="button" class="btn btn-success text-start" id="btnPosAnularDevuelve">
+            <i class="fas fa-undo me-1"></i> <b>Sí, volvió</b> — se anula la venta y el stock regresa
+          </button>
+          <button type="button" class="btn btn-warning text-start" id="btnPosCorregirTicket">
+            <i class="fas fa-edit me-1"></i> <b>No, ya se entregó</b> — solo corrijo el ticket (pago, cliente, ítems)
+          </button>
+          <button type="button" class="btn btn-outline-danger text-start btn-sm" id="btnPosAnularSinDevolver">
+            <i class="fas fa-exclamation-triangle me-1"></i> <b>No volvió</b> — anular SIN devolver stock
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Modal para impresión de ticket -->
 <div class="modal fade" id="printTicketModal" tabindex="-1" aria-labelledby="printTicketLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
@@ -1320,5 +1350,5 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 </script>
-<script src="{% static 'sale/js/pos.js' %}?v=20261121"></script>
+<script src="{% static 'sale/js/pos.js' %}?v=20261206"></script>
 {% endblock %}

@@ -2,7 +2,7 @@
 {% load static %}
 {% load currency_filters %}
 {% block head_list %}
-  <script src="{% static 'sale/js/list.js' %}?v=20260821"></script>
+  <script src="{% static 'sale/js/list.js' %}?v=20261206"></script>
 {% endblock %}
 
 {% block buttons_list %}
@@ -119,6 +119,36 @@
     </div>
   </div>
 
+  <!-- Modal anular/corregir venta -->
+  <div class="modal fade" id="modalAnularVenta" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header bg-danger">
+          <h5 class="modal-title text-white"><i class="fas fa-ban"></i> Anular / corregir venta</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p id="anularVentaInfo" class="mb-2"></p>
+          <p class="fw-bold mb-3">¿La mercadería volvió al depósito/heladera?</p>
+          <div class="d-grid gap-2">
+            <button type="button" class="btn btn-success btn-flat text-start" id="btnAnularDevuelve">
+              <i class="fas fa-undo"></i> <b>Sí, volvió</b> — se anula la venta y el stock regresa al inventario
+            </button>
+            <button type="button" class="btn btn-warning btn-flat text-start" id="btnCorregirTicket">
+              <i class="fas fa-edit"></i> <b>No, ya se entregó</b> — solo corrijo el ticket (forma de pago, cliente, ítems) sin anular
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-flat text-start btn-sm" id="btnAnularSinDevolver">
+              <i class="fas fa-exclamation-triangle"></i> <b>No volvió</b> — anular SIN devolver stock <span class="text-muted">(la mercadería se fue sin ticket válido)</span>
+            </button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-flat" data-bs-dismiss="modal">Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal confirmación eliminar todos -->
   <div class="modal fade" id="modalDeleteAll" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
@@ -157,6 +187,50 @@
       }
       return cookieValue;
     }
+
+    // --- Anular / corregir venta (modal de 3 caminos) ---
+    function postAnular(restore, btn, label) {
+      var saleId = window.__anularSaleId;
+      if (!saleId) return;
+      btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Procesando...');
+      $.ajax({
+        url: '/erp/sale/delete/' + saleId + '/',
+        type: 'POST',
+        data: {
+          'restore_stock': restore,
+          'csrfmiddlewaretoken': getCookie('csrftoken')
+        },
+        dataType: 'json'
+      }).done(function (resp) {
+        $('#modalAnularVenta').modal('hide');
+        if (resp && resp.error) {
+          alert('Error al anular: ' + resp.error);
+        } else {
+          if (typeof tblSale !== 'undefined') {
+            tblSale.ajax.reload(null, false);
+          }
+        }
+      }).fail(function (jqXHR) {
+        $('#modalAnularVenta').modal('hide');
+        alert('Error al anular venta: ' + (jqXHR.responseJSON ? jqXHR.responseJSON.error : 'reintente'));
+      }).always(function () {
+        btn.prop('disabled', false).html(label);
+      });
+    }
+
+    $(document).on('click', '#btnAnularDevuelve', function () {
+      postAnular('yes', $(this), '<i class="fas fa-undo"></i> <b>Sí, volvió</b> — se anula la venta y el stock regresa al inventario');
+    });
+
+    $(document).on('click', '#btnAnularSinDevolver', function () {
+      postAnular('no', $(this), '<i class="fas fa-exclamation-triangle"></i> <b>No volvió</b> — anular SIN devolver stock');
+    });
+
+    $(document).on('click', '#btnCorregirTicket', function () {
+      if (window.__anularSaleId) {
+        location.href = '/erp/sale/update/' + window.__anularSaleId + '/';
+      }
+    });
 
     $(document).on('click', '#btnConfirmDeleteAll', function () {
       var btn = $(this);

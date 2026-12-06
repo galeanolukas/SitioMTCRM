@@ -216,6 +216,7 @@ $(function () {
 
     vents.items.date_joined = $('input[name="date_joined"]').val();
     vents.items.cli = $('select[name="cli"]').val();
+    vents.items.payment_method = $('select[name="payment_method"]').val();
     var parameters = new FormData()
     parameters.append('action', $('input[name="action"]').val());
     parameters.append('vents', JSON.stringify(vents.items));
