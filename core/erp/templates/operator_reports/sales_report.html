@@ -612,7 +612,7 @@ function displayPaymentReport(data) {
     let transferTotal = 0;
     let cardTotal = 0;
     let checkTotal = 0;
-    let debtTotal = 0;
+    let otherTotal = 0;
     let grandTotal = 0;
 
     let ccTotal = 0;
@@ -628,8 +628,6 @@ function displayPaymentReport(data) {
             <th>Transferencias</th>
             <th>Tarjeta</th>
             <th>Cheque</th>
-            <th>Deber/Fiado</th>
-            <th>Cobros CC</th>
             <th>Total</th>
         </tr>
     `);
@@ -644,12 +642,10 @@ function displayPaymentReport(data) {
             <td id="transfer-total">$0.00</td>
             <td id="card-total">$0.00</td>
             <td id="check-total">$0.00</td>
-            <td id="debt-total">$0.00</td>
-            <td id="cc-total">$0.00</td>
             <td id="grand-total">$0.00</td>
         </tr>
         <tr class="bg-info text-white">
-            <td colspan="10" id="reconcile-line" class="text-center"><small></small></td>
+            <td colspan="8" id="reconcile-line" class="text-center"><small></small></td>
         </tr>
     `);
 
@@ -663,8 +659,7 @@ function displayPaymentReport(data) {
             const transferAmount = parseFloat(sale.transfer) || 0;
             const cardAmount = parseFloat(sale.card) || 0;
             const checkAmount = parseFloat(sale.check) || 0;
-            const debtAmount = parseFloat(sale.debt) || 0;
-            const ccAmount = parseFloat(sale.cc_payment) || 0;
+            const otherAmount = parseFloat(sale.other) || 0;
             const totalAmount = parseFloat(sale.total) || 0;
 
             cashTotal += cashAmount;
@@ -672,21 +667,13 @@ function displayPaymentReport(data) {
             transferTotal += transferAmount;
             cardTotal += cardAmount;
             checkTotal += checkAmount;
-            debtTotal += debtAmount;
-            ccTotal += ccAmount;
+            otherTotal += otherAmount;
+            ccTotal += parseFloat(sale.cc_payment) || 0;
 
             let ccBadge = '';
-            if (sale.is_fiado) {
-                // Fila de cuenta corriente creada: la mercadería salió pero no hay ticket
-                const cls = sale.cc_paid ? 'badge-info' : 'badge-danger';
-                const estado = sale.cc_paid ? 'fiada — cobrada' : 'fiada impaga';
-                ccBadge = `<br/><span class="badge ${cls}" title="Cuenta corriente: salió mercadería sin cobrar este día">CC ${sale.employee_account} (${estado})</span>`;
-            } else if (sale.employee_account) {
+            if (sale.is_cobro && sale.employee_account) {
                 // Cobro de cuenta corriente: la plata entra hoy, la venta fue otro día
-                const isDebt = !!sale.is_debt;
-                const cls = isDebt ? 'badge-danger' : 'badge-success';
-                const suffix = isDebt ? ` — $${totalAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})} impago` : ' — cobrada';
-                ccBadge = `<br/><span class="badge ${cls}">CC ${sale.employee_account}${suffix}</span>`;
+                ccBadge = `<br/><span class="badge badge-info">CC ${sale.employee_account} — cobro de fiado</span>`;
             }
 
             const row = `
@@ -698,19 +685,14 @@ function displayPaymentReport(data) {
                     <td class="text-right">$${transferAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                     <td class="text-right">$${cardAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                     <td class="text-right">$${checkAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
-                    <td class="text-right">${debtAmount ? `<span class="text-danger font-weight-bold">$${debtAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>` : '$0.00'}</td>
-                    <td class="text-right">${ccAmount ? `<span class="text-info font-weight-bold">$${ccAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>` : '$0.00'}</td>
                     <td class="text-right font-weight-bold">$${totalAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                 </tr>
             `;
             tbody.append(row);
         });
 
-        // Los totales por método son la plata REAL que entró por cada canal
-        // (incluyen cobros de CC). Ventas del día = métodos - cobros.
-        const ventasDia = cashTotal + mpTotal + transferTotal + cardTotal + checkTotal - ccTotal;
-        const plataIn = ventasDia + ccTotal;
-        const mercaderiaOut = ventasDia + debtTotal;
+        // Total = suma de las columnas de método (ventas + cobros del día)
+        const ventasDia = cashTotal + mpTotal + transferTotal + cardTotal + checkTotal + otherTotal;
 
         // Update totals
         $('#cash-total').text('$' + cashTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
@@ -718,16 +700,9 @@ function displayPaymentReport(data) {
         $('#transfer-total').text('$' + transferTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
         $('#card-total').text('$' + cardTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
         $('#check-total').text('$' + checkTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-        $('#debt-total').text('$' + debtTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-        $('#cc-total').html('$' + ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '<br/><small style="font-weight:normal">(incl. en métodos)</small>');
         $('#grand-total').text('$' + ventasDia.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
         $('#reconcile-line small').html(
-            `<b>Ventas del día:</b> $${ventasDia.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
-            ` &nbsp;|&nbsp; <b>Cobros CC:</b> $${ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})} <i>(ya incluidos en las columnas de método)</i>` +
-            ` &nbsp;|&nbsp; <b>Fiados del día:</b> $${debtTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
-            ` &nbsp;|&nbsp; <b>Plata que entró:</b> $${plataIn.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
-            ` &nbsp;|&nbsp; <b>Mercadería que salió:</b> $${mercaderiaOut.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}<br/>` +
-            `<i>Arqueo: la columna de cada método muestra la plata REAL que entró por ese canal (ventas + cobros). El Total es solo mercadería vendida hoy.</i>`
+            `<b>Cobros de cuentas corrientes cobradas en el período:</b> $${ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})} <i>(incluidos en las columnas de método)</i>`
         );
         
         $('#empty-state').hide();
