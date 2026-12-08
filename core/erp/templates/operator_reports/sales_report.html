@@ -706,8 +706,9 @@ function displayPaymentReport(data) {
             tbody.append(row);
         });
 
-        // Ventas del día = solo métodos de pago reales (cobros y fiados van por separado)
-        const ventasDia = cashTotal + mpTotal + transferTotal + cardTotal + checkTotal;
+        // Los totales por método son la plata REAL que entró por cada canal
+        // (incluyen cobros de CC). Ventas del día = métodos - cobros.
+        const ventasDia = cashTotal + mpTotal + transferTotal + cardTotal + checkTotal - ccTotal;
         const plataIn = ventasDia + ccTotal;
         const mercaderiaOut = ventasDia + debtTotal;
 
