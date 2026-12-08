@@ -958,7 +958,7 @@ def operator_sales_export(request):
             grand_total = cash_total + mp_total + transfer_total + card_total + check_total + other_total
             ventas_periodo = grand_total - cobros_total
             writer.writerow(['Ventas del período', ventas_periodo])
-            writer.writerow(['Cobros de CC', cobros_total])
+            writer.writerow(['Cobros de CC (ya incluidos en los métodos)', cobros_total])
             for m_label, m_key in [('· Cobros en efectivo', 'cash'), ('· Cobros en Mercado Pago', 'mp'),
                                    ('· Cobros en transferencia', 'transfer'), ('· Cobros en tarjeta', 'card'),
                                    ('· Cobros en cheque', 'check'), ('· Cobros en otro medio', 'other')]:
@@ -1296,7 +1296,7 @@ def operator_sales_export(request):
             ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')
 
             row_num += 1
-            ws.append(['Cobros de CC', cobros_total])
+            ws.append(['Cobros de CC (ya incluidos en los métodos)', cobros_total])
             ws.cell(row=row_num, column=1).font = Font(bold=True)
             ws.cell(row=row_num, column=2).font = Font(bold=True)
             ws.cell(row=row_num, column=2).alignment = Alignment(horizontal='right')

@@ -719,14 +719,15 @@ function displayPaymentReport(data) {
         $('#card-total').text('$' + cardTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
         $('#check-total').text('$' + checkTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
         $('#debt-total').text('$' + debtTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-        $('#cc-total').text('$' + ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+        $('#cc-total').html('$' + ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '<br/><small style="font-weight:normal">(incl. en métodos)</small>');
         $('#grand-total').text('$' + ventasDia.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
         $('#reconcile-line small').html(
             `<b>Ventas del día:</b> $${ventasDia.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
-            ` &nbsp;|&nbsp; <b>Cobros CC:</b> $${ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
+            ` &nbsp;|&nbsp; <b>Cobros CC:</b> $${ccTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})} <i>(ya incluidos en las columnas de método)</i>` +
             ` &nbsp;|&nbsp; <b>Fiados del día:</b> $${debtTotal.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
             ` &nbsp;|&nbsp; <b>Plata que entró:</b> $${plataIn.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` +
-            ` &nbsp;|&nbsp; <b>Mercadería que salió:</b> $${mercaderiaOut.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+            ` &nbsp;|&nbsp; <b>Mercadería que salió:</b> $${mercaderiaOut.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}<br/>` +
+            `<i>Arqueo: la columna de cada método muestra la plata REAL que entró por ese canal (ventas + cobros). El Total es solo mercadería vendida hoy.</i>`
         );
         
         $('#empty-state').hide();
