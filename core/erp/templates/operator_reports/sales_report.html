@@ -41,6 +41,7 @@
                                     <option value="payment">Por Método de Pago</option>
                                     <option value="products">Ranking de Productos</option>
                                     <option value="fiscal">Detalle Fiscal (IVA/AFIP)</option>
+                                    <option value="cc">Cuentas Corrientes (debe/cobradas)</option>
                                     <option value="ai_analysis">Análisis Inteligente (IA) — en desarrollo</option>
                                 </select>
                             </div>
@@ -382,6 +383,8 @@ function displayReport(data) {
         displayAIReport(data);
     } else if (data.report_format === 'fiscal') {
         displayFiscalReport(data);
+    } else if (data.report_format === 'cc') {
+        displayCCReport(data);
     } else {
         // Mostrar reporte por método de pago (original)
         displayPaymentReport(data);
@@ -709,6 +712,86 @@ function displayPaymentReport(data) {
         $('#report-table').show();
         $('#observations-section').show();
     }
+}
+
+function displayCCReport(data) {
+    const tbody = $('#sales-tbody');
+    tbody.empty();
+
+    const tableHead = $('#table-head');
+    tableHead.html(`
+        <tr>
+            <th>CC</th>
+            <th>Fecha fiado</th>
+            <th>Titular</th>
+            <th>Productos</th>
+            <th>Total</th>
+            <th>Abonado</th>
+            <th>Saldo</th>
+            <th>Estado</th>
+            <th>Cobrada el</th>
+            <th>Método de cobro</th>
+            <th>Ticket</th>
+            <th>Días</th>
+        </tr>
+    `);
+
+    const t = data.totals || {};
+    const money = (v) => '$' + (parseFloat(v) || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+    const tableFoot = $('#table-foot');
+    tableFoot.html(`
+        <tr class="font-weight-bold">
+            <td colspan="4">Totales — ${t.count || 0} cuentas con actividad</td>
+            <td class="text-right">${money(t.total_fiado)}</td>
+            <td></td>
+            <td class="text-right">${money(t.debe_saldo)}</td>
+            <td colspan="5"></td>
+        </tr>
+        <tr class="bg-warning">
+            <td colspan="12" class="text-center"><small>
+                <b>Quedaron debiendo:</b> ${t.debe_count || 0} cuentas — saldo ${money(t.debe_saldo)}
+                &nbsp;|&nbsp; <b>Cobradas en el período:</b> ${t.cobradas_count || 0} cuentas — ${money(t.cobradas_total)}
+            </small></td>
+        </tr>
+    `);
+
+    if (!data.accounts || data.accounts.length === 0) {
+        $('#empty-state').show();
+        $('#report-table').hide();
+        return;
+    }
+
+    const estadoBadge = {
+        'Debe': '<span class="badge badge-warning">DEBE</span>',
+        'Parcial': '<span class="badge badge-secondary">PARCIAL</span>',
+        'Cobrada': '<span class="badge badge-success">COBRADA</span>'
+    };
+    const rowClass = {'Debe': 'table-warning', 'Parcial': 'table-warning', 'Cobrada': 'table-success'};
+
+    data.accounts.forEach(function(r) {
+        const row = `
+            <tr class="${rowClass[r.estado] || ''}">
+                <td><small>CC-${r.id}</small></td>
+                <td><small>${r.fecha_full}</small></td>
+                <td><small>${r.titular}</small></td>
+                <td style="white-space: pre-line;"><small>${r.products}</small></td>
+                <td class="text-right">${money(r.total)}</td>
+                <td class="text-right">${r.abonado ? money(r.abonado) : ''}</td>
+                <td class="text-right font-weight-bold">${r.saldo ? money(r.saldo) : ''}</td>
+                <td class="text-center">${estadoBadge[r.estado] || r.estado}</td>
+                <td><small>${r.cobrado_el}</small></td>
+                <td><small>${r.metodo}</small></td>
+                <td><small>${r.ticket}</small></td>
+                <td class="text-right"><small>${r.dias}</small></td>
+            </tr>
+        `;
+        tbody.append(row);
+    });
+
+    $('#empty-state').hide();
+    $('#report-table').show();
+    $('#observations-section').show();
 }
 
 function exportReport(format) {

@@ -259,6 +259,98 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
     return product_sales_data, grand_total
 
 
+def _cc_metodo_cobro(sale):
+    """Texto del método de cobro de una venta de cobro de CC (maneja combinados)."""
+    if not sale:
+        return ''
+    pm = sale.payment_method
+    if pm == 'combined' or (pm and '+' in pm):
+        pd = sale.payment_details or {}
+        plist = pd.get('payments', []) if isinstance(pd, dict) else (pd if isinstance(pd, list) else [])
+        labels = {'cash': 'Efectivo', 'mp': 'MP', 'transfer': 'Transf.', 'card': 'Tarjeta', 'check': 'Cheque'}
+        if plist:
+            return ' + '.join(
+                f"{labels.get(p.get('method'), p.get('method') or 'Otro')} {fmt_money_ar(float(p.get('amount_final') or p.get('amount', 0)))}"
+                for p in plist if isinstance(p, dict)
+            )
+        return 'Combinada'
+    return sale.get_payment_method_display()
+
+
+def get_cc_report_data(start_date, end_date, company_id=None):
+    """Cuentas corrientes con actividad en el período: fiadas en el rango
+    o cobradas en el rango (aunque hayan sido fiadas antes).
+    Devuelve (rows, totals) reutilizable por web, CSV, Excel y PDF."""
+    from django.db.models import Q
+
+    accs = EmployeeAccountSale.objects.filter(is_cancelled=False)
+    if company_id:
+        accs = accs.filter(company_id=company_id)
+    if start_date and end_date:
+        accs = accs.filter(
+            Q(date_joined__date__range=[start_date, end_date])
+            | Q(paid_date__date__range=[start_date, end_date])
+        )
+    accs = accs.select_related('client', 'employee', 'company').prefetch_related('detemployeeaccount_set__prod')
+
+    sale_ids = [a.related_sale_id for a in accs if a.related_sale_id]
+    sales_map = {s.id: s for s in Sale.objects.filter(id__in=sale_ids)}
+
+    rows = []
+    for acc in accs:
+        dt = timezone.localtime(acc.date_joined)
+        paid_dt = timezone.localtime(acc.paid_date) if acc.paid_date else None
+        products = '\n'.join(
+            f"{d.prod.name} x{float(d.cant or 0):g}"
+            for d in acc.detemployeeaccount_set.all()
+        ) or '(sin detalle)'
+        total = float(acc.total or 0)
+        abonado = float(acc.amount_paid() or 0)
+        saldo = float(acc.balance() or 0)
+        rs = sales_map.get(acc.related_sale_id)
+        metodo = _cc_metodo_cobro(rs)
+        if acc.is_paid and not metodo:
+            metodo = 'Abonos parciales' if abonado else 'Marcada paga (sin ticket)'
+        ticket = f"TK-{rs.id:06d}" if rs else ''
+        if acc.is_paid:
+            estado = 'Cobrada'
+        elif abonado > 0:
+            estado = 'Parcial'
+        else:
+            estado = 'Debe'
+        dias = ((paid_dt.date() if paid_dt else timezone.localdate()) - dt.date()).days
+        rows.append({
+            'id': acc.id,
+            'fecha': dt.strftime('%d/%m/%y'),
+            'fecha_full': dt.strftime('%d/%m/%Y %H:%M'),
+            'titular': acc.account_holder_name(),
+            'products': products,
+            'total': total,
+            'abonado': abonado,
+            'saldo': saldo,
+            'estado': estado,
+            'cobrado_el': paid_dt.strftime('%d/%m/%y') if paid_dt else '',
+            'metodo': metodo,
+            'ticket': ticket,
+            'dias': dias,
+            'sort_key': dt.strftime('%Y-%m-%d %H:%M'),
+        })
+
+    # Primero las que debe/parciales (más viejas arriba), después las cobradas
+    rows.sort(key=lambda r: (0 if r['estado'] in ('Debe', 'Parcial') else 1, r['sort_key']))
+
+    totals = {
+        'count': len(rows),
+        'total_fiado': sum(r['total'] for r in rows),
+        'debe_count': sum(1 for r in rows if r['estado'] in ('Debe', 'Parcial')),
+        'debe_total': sum(r['total'] for r in rows if r['estado'] in ('Debe', 'Parcial')),
+        'debe_saldo': sum(r['saldo'] for r in rows if r['estado'] in ('Debe', 'Parcial')),
+        'cobradas_count': sum(1 for r in rows if r['estado'] == 'Cobrada'),
+        'cobradas_total': sum(r['total'] for r in rows if r['estado'] == 'Cobrada'),
+    }
+    return rows, totals
+
+
 class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixin, TemplateView):
     template_name = 'operator_reports/sales_report.html'
     permission_required = 'erp.view_sale'
@@ -369,6 +461,19 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                             'success': False,
                             'error': f'Error al procesar productos: {str(e)}'
                         }
+
+                elif report_format == 'cc':
+                    # Control de cuentas corrientes: debe/fiados y cobradas del período
+                    rows, totals = get_cc_report_data(start_date, end_date, active_cid)
+                    data = {
+                        'success': True,
+                        'report_format': 'cc',
+                        'accounts': rows,
+                        'totals': totals,
+                        'period_type': report_type,
+                        'start_date': start_date,
+                        'end_date': end_date
+                    }
 
                 elif report_format == 'fiscal':
                     # Reporte detalle fiscal con IVA y comprobantes AFIP
@@ -658,13 +763,54 @@ def operator_sales_export(request):
             
             if report_format == 'products':
                 return generate_products_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type, category_id=category_id, only_sold=only_sold)
+            elif report_format == 'cc':
+                return generate_cc_pdf_report(start_date, end_date, active_cid, request.user)
             else:
                 return generate_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type)
         
         elif export_format == 'csv':
             import csv
             from django.http import HttpResponse
-            
+
+            # Control de cuentas corrientes
+            if report_format == 'cc':
+                rows, totals = get_cc_report_data(start_date, end_date, active_cid)
+
+                response = HttpResponse(content_type='text/csv')
+                response['Content-Disposition'] = f'attachment; filename="cc_{start_date}_al_{end_date}.csv"'
+
+                writer = csv.writer(response)
+                company_name = "Todas las Empresas"
+                if active_cid:
+                    try:
+                        company_name = Company.objects.get(id=active_cid).name
+                    except Company.DoesNotExist:
+                        pass
+                user_name = request.user.get_full_name() or request.user.username
+                writer.writerow([f"CONTROL DE CUENTAS CORRIENTES - {company_name}"])
+                writer.writerow([f"Generado por: {user_name}"])
+                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
+                writer.writerow([])
+
+                writer.writerow(['CC', 'Fecha fiado', 'Titular', 'Productos', 'Total', 'Abonado', 'Saldo',
+                                 'Estado', 'Cobrada el', 'Método de cobro', 'Ticket cobro', 'Días'])
+
+                for r in rows:
+                    writer.writerow([
+                        f"CC-{r['id']}", r['fecha_full'], r['titular'], r['products'],
+                        r['total'], r['abonado'], r['saldo'], r['estado'],
+                        r['cobrado_el'], r['metodo'], r['ticket'], r['dias']
+                    ])
+
+                writer.writerow([])
+                writer.writerow(['RESUMEN'])
+                writer.writerow(['Fiadas con actividad en el período', totals['count'], '', totals['total_fiado']])
+                writer.writerow(['Que quedaron debiendo', totals['debe_count'], '', totals['debe_total'], '', 'Saldo:', totals['debe_saldo']])
+                writer.writerow(['Cobradas en el período', totals['cobradas_count'], '', totals['cobradas_total']])
+
+                return response
+
             # Si es formato de productos, generar CSV de ranking
             if report_format == 'products':
                 product_sales_data, grand_total = get_product_ranking_data(
@@ -909,7 +1055,95 @@ def operator_sales_export(request):
             from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
             from django.http import HttpResponse
             from io import BytesIO
-            
+
+            # Control de cuentas corrientes
+            if report_format == 'cc':
+                rows, totals = get_cc_report_data(start_date, end_date, active_cid)
+
+                response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                response['Content-Disposition'] = f'attachment; filename="cc_{start_date}_al_{end_date}.xlsx"'
+
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = 'Cuentas Corrientes'
+
+                company_name = "Todas las Empresas"
+                if active_cid:
+                    try:
+                        company_name = Company.objects.get(id=active_cid).name
+                    except Company.DoesNotExist:
+                        pass
+                user_name = request.user.get_full_name() or request.user.username
+
+                ws.append(['CONTROL DE CUENTAS CORRIENTES'])
+                ws['A1'].font = Font(bold=True, size=16)
+                ws.append([company_name])
+                ws['A2'].font = Font(bold=True, size=14)
+                ws.append([''])
+                ws.append(['Generado por:', user_name])
+                ws.append(['Período:', f'{start_date} al {end_date}'])
+                ws.append(['Fecha de generación:', timezone.now().strftime('%d/%m/%Y %H:%M')])
+                ws.append([''])
+
+                headers = ['CC', 'Fecha fiado', 'Titular', 'Productos', 'Total', 'Abonado', 'Saldo',
+                           'Estado', 'Cobrada el', 'Método de cobro', 'Ticket cobro', 'Días']
+                ws.append(headers)
+                header_fill = PatternFill(start_color='366092', end_color='366092', fill_type='solid')
+                thin_border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                                     top=Side(style='thin'), bottom=Side(style='thin'))
+                for col_num in range(1, len(headers) + 1):
+                    cell = ws.cell(row=8, column=col_num)
+                    cell.font = Font(bold=True, color='FFFFFF')
+                    cell.alignment = Alignment(horizontal='center')
+                    cell.fill = header_fill
+                    cell.border = thin_border
+
+                row_num = 9
+                for r in rows:
+                    ws.append([
+                        f"CC-{r['id']}", r['fecha_full'], r['titular'], r['products'],
+                        r['total'], r['abonado'], r['saldo'], r['estado'],
+                        r['cobrado_el'], r['metodo'], r['ticket'], r['dias']
+                    ])
+                    for col_num in range(1, len(headers) + 1):
+                        cell = ws.cell(row=row_num, column=col_num)
+                        cell.border = thin_border
+                        if col_num in [5, 6, 7, 12]:
+                            cell.alignment = Alignment(horizontal='right')
+                        elif col_num == 4:
+                            cell.alignment = Alignment(wrap_text=True, vertical='top')
+                    if r['estado'] == 'Cobrada':
+                        for col_num in range(1, len(headers) + 1):
+                            ws.cell(row=row_num, column=col_num).fill = PatternFill(start_color='E2EFDA', end_color='E2EFDA', fill_type='solid')
+                    elif r['estado'] == 'Debe':
+                        for col_num in range(1, len(headers) + 1):
+                            ws.cell(row=row_num, column=col_num).fill = PatternFill(start_color='FFF2CC', end_color='FFF2CC', fill_type='solid')
+                    row_num += 1
+
+                row_num += 1
+                ws.append(['RESUMEN'])
+                ws.cell(row=row_num, column=1).font = Font(bold=True)
+                for label, count, amount in [
+                    ('Fiadas con actividad en el período', totals['count'], totals['total_fiado']),
+                    ('Que quedaron debiendo', totals['debe_count'], totals['debe_total']),
+                    (f"Saldo pendiente de las que debe", '', totals['debe_saldo']),
+                    ('Cobradas en el período', totals['cobradas_count'], totals['cobradas_total']),
+                ]:
+                    row_num += 1
+                    ws.append([label, count, '', amount])
+                    ws.cell(row=row_num, column=1).font = Font(bold=True)
+                    ws.cell(row=row_num, column=4).font = Font(bold=True)
+                    ws.cell(row=row_num, column=4).alignment = Alignment(horizontal='right')
+
+                for col_num, width in enumerate([9, 17, 22, 40, 13, 12, 13, 10, 12, 26, 13, 7], 1):
+                    ws.column_dimensions[openpyxl.utils.get_column_letter(col_num)].width = width
+
+                excel_file = BytesIO()
+                wb.save(excel_file)
+                excel_file.seek(0)
+                response.write(excel_file.read())
+                return response
+
             response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             response['Content-Disposition'] = f'attachment; filename="ventas_{start_date}_al_{end_date}.xlsx"'
             
@@ -1968,4 +2202,158 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
     response.write(buffer.getvalue())
     buffer.close()
     
+    return response
+
+
+def generate_cc_pdf_report(start_date, end_date, company_id, user):
+    """PDF de control de cuentas corrientes: debe/fiados y cobradas del período.
+    A4 vertical, una fila por cuenta con productos, saldo, estado y método de cobro."""
+    from django.http import HttpResponse
+    from reportlab.lib.pagesizes import A4
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import inch
+    from reportlab.lib import colors
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from io import BytesIO
+    from core.erp.models import Company
+
+    if not REPORTLAB_AVAILABLE:
+        return HttpResponse("Error: ReportLab no está instalado. Instale con: pip install reportlab", content_type='text/plain')
+
+    company_name = "Todas las Empresas"
+    try:
+        if company_id:
+            company_name = Company.objects.get(id=company_id).name
+    except Company.DoesNotExist:
+        pass
+
+    try:
+        pdfmetrics.registerFont(TTFont('Arial', 'Arial.ttf'))
+        font_name = 'Arial'
+    except Exception:
+        font_name = 'Helvetica'
+
+    response = HttpResponse(content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="cc_{start_date}_al_{end_date}.pdf"'
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=36, bottomMargin=36)
+
+    styles = getSampleStyleSheet()
+    normal_style = styles['Normal']
+
+    header_style = ParagraphStyle('CCHeader', parent=styles['Heading1'], fontSize=12, spaceAfter=4, alignment=1, textColor=colors.black)
+    sub_style = ParagraphStyle('CCSub', parent=normal_style, fontSize=9, spaceAfter=4, alignment=1, textColor=colors.black)
+    cell_style = ParagraphStyle('CCCell', parent=normal_style, fontSize=7, leading=8.5)
+    date_small = ParagraphStyle('CCDate', parent=normal_style, fontSize=7.5, leading=9)
+    money_style = ParagraphStyle('CCMoney', parent=normal_style, fontSize=7.5, leading=9, alignment=2)
+    money_bold = ParagraphStyle('CCMoneyBold', parent=money_style, fontSize=8, fontName=font_name)
+
+    def money_cell(amount, bold=False):
+        return Paragraph(fmt_money_ar(amount) if amount else '', money_bold if bold else money_style)
+
+    operator_name = getattr(user, 'username', 'Operador')
+    story = [
+        Paragraph(f"{company_name} - Control de Cuentas Corrientes", header_style),
+        Spacer(1, 4),
+        Paragraph(f"Período: {start_date} al {end_date} | Operador: {operator_name}", sub_style),
+        Spacer(1, 8),
+    ]
+
+    rows, totals = get_cc_report_data(start_date, end_date, company_id)
+
+    headers = ['Fecha', 'CC / Titular', 'Productos', 'Total', 'Saldo', 'Estado', 'Cobro', 'Días']
+    table_data = [headers]
+
+    estado_bg = {'Debe': colors.HexColor('#FFF2CC'), 'Parcial': colors.HexColor('#FFE4B5'), 'Cobrada': colors.HexColor('#E2EFDA')}
+    row_bg = []
+
+    for idx, r in enumerate(rows):
+        cobro_txt = ''
+        if r['cobrado_el']:
+            cobro_txt = f"{r['cobrado_el']}"
+            if r['metodo']:
+                cobro_txt += f"<br/>{r['metodo']}"
+            if r['ticket']:
+                cobro_txt += f"<br/>{r['ticket']}"
+        saldo_txt = fmt_money_ar(r['saldo']) if r['saldo'] else ''
+        if r['abonado'] and r['saldo']:
+            saldo_txt += f"<br/><font size='6'>abonó {fmt_money_ar(r['abonado'])}</font>"
+        table_data.append([
+            Paragraph(f"{r['fecha']}", date_small),
+            Paragraph(f"<b>CC-{r['id']}</b><br/>{r['titular']}", cell_style),
+            Paragraph(r['products'].replace('\n', '<br/>'), cell_style),
+            money_cell(r['total']),
+            Paragraph(saldo_txt, money_style),
+            Paragraph(r['estado'], cell_style),
+            Paragraph(cobro_txt, cell_style),
+            Paragraph(str(r['dias']), cell_style),
+        ])
+        row_bg.append((idx + 1, estado_bg.get(r['estado'], colors.white)))
+
+    # Fila de totales
+    table_data.append([
+        Paragraph('Totales', money_bold), '',
+        Paragraph(f"{totals['count']} cuentas", cell_style),
+        money_cell(totals['total_fiado'], bold=True),
+        money_cell(totals['debe_saldo'], bold=True),
+        '',
+        Paragraph(f"{totals['cobradas_count']} cobradas", cell_style),
+        '',
+    ])
+
+    table = Table(table_data, colWidths=[0.55*inch, 1.15*inch, 1.8*inch, 0.72*inch, 0.72*inch, 0.55*inch, 1.3*inch, 0.35*inch], repeatRows=1)
+    style_cmds = [
+        ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
+        ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+        ('FONTNAME', (0, 0), (-1, 0), font_name),
+        ('FONTSIZE', (0, 0), (-1, 0), 8),
+        ('BOLD', (0, 0), (-1, 0), True),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 4),
+        ('TOPPADDING', (0, 0), (-1, 0), 4),
+        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+        ('VALIGN', (0, 1), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 1), (-1, -1), 3),
+        ('TOPPADDING', (0, 1), (-1, -1), 3),
+        # Totales (última fila)
+        ('BACKGROUND', (0, -1), (-1, -1), colors.lightgrey),
+        ('BOLD', (0, -1), (-1, -1), True),
+    ]
+    for row_i, bg in row_bg:
+        style_cmds.append(('BACKGROUND', (0, row_i), (-1, row_i), bg))
+    table.setStyle(TableStyle(style_cmds))
+    story.append(table)
+    story.append(Spacer(1, 10))
+
+    # Resumen final
+    resumen_style = ParagraphStyle('CCResumen', parent=normal_style, fontSize=9, leading=12, alignment=1)
+    story.append(Paragraph(
+        f"<b>Fiadas con actividad en el período:</b> {totals['count']} — {fmt_money_ar(totals['total_fiado'])} &nbsp;|&nbsp; "
+        f"<b>Quedaron debiendo:</b> {totals['debe_count']} — saldo {fmt_money_ar(totals['debe_saldo'])} &nbsp;|&nbsp; "
+        f"<b>Cobradas:</b> {totals['cobradas_count']} — {fmt_money_ar(totals['cobradas_total'])}",
+        resumen_style
+    ))
+    story.append(Spacer(1, 15))
+
+    obs_style = ParagraphStyle('CCObs', parent=normal_style, fontSize=10, spaceAfter=10, leftIndent=20)
+    story.append(Paragraph("Observaciones:", obs_style))
+    story.append(Spacer(1, 20))
+    story.append(Paragraph("Conformidad:", obs_style))
+    story.append(Spacer(1, 30))
+    story.append(Paragraph("_________________________", obs_style))
+    story.append(Paragraph("Firma", obs_style))
+
+    story.append(Spacer(1, 20))
+    gen_style = ParagraphStyle('CCGen', parent=normal_style, fontSize=9, spaceAfter=5, alignment=2, textColor=colors.grey)
+    story.append(Paragraph(f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}", gen_style))
+
+    doc.build(story)
+    buffer.seek(0)
+    response.write(buffer.getvalue())
+    buffer.close()
     return response
