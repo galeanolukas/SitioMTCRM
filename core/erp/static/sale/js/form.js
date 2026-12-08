@@ -5,6 +5,7 @@ var vents = {
     date_joined: '',
     subtotal: 0.00,
     iva: 0.00,
+    rounding_amount: 0.00,
     total: 0.00,
     products: []
   },
@@ -12,6 +13,8 @@ var vents = {
 
     var subtotal = 0.00;
     var iva = $('input[name="iva"]').val();
+    var rounding = parseFloat($('input[name="rounding_amount"]').val());
+    if (isNaN(rounding)) rounding = 0;
     $.each(this.items.products, function (pos, dict) {
 
       dict.subtotal = dict.cant * parseFloat(dict.pvp);
@@ -20,7 +23,8 @@ var vents = {
     });
     this.items.subtotal = subtotal;
     this.items.iva = this.items.subtotal * iva;
-    this.items.total = this.items.subtotal + this.items.iva;
+    this.items.rounding_amount = rounding;
+    this.items.total = this.items.subtotal + this.items.iva + rounding;
 
     $('input[name="subtotal"]').val(this.items.subtotal.toFixed(2));
     $('input[name="ivacalc"]').val(this.items.iva.toFixed(2));
@@ -205,6 +209,10 @@ $(function () {
     if (!isNaN(n)) localStorage.setItem('iva_rate', n.toString());
     vents.calculate_invoice();
   }).val(storedIva).trigger('change');
+  // redondeo: recalcular el total cuando se edita
+  $('input[name="rounding_amount"]').on('change keyup', function () {
+    vents.calculate_invoice();
+  });
   // event submit
   // Función para manejar el envío del formulario 
   $('form').on('submit', function (e) {

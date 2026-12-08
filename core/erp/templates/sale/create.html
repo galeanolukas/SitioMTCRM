@@ -7,7 +7,7 @@
   <script src="{% static 'lib/select2-4.0.13/js/select2.min.js' %}"></script>
   <script src="{% static 'lib/select2-4.0.13/js/i18n/es.js' %}"></script>
   <!-- sale.js -->
-  <script src="{% static 'sale/js/form.js' %}?v=20261206"></script>
+  <script src="{% static 'sale/js/form.js' %}?v=20261208"></script>
   <!-- moment -->
   <script src="{% static 'lib/moment.js-2.29.4/moment.js' %}"></script>
   <!-- tempus -->
@@ -105,6 +105,10 @@
                                 <div class="card-body">
                                     <label>Total IVA</label>
                                     <input type="text" class="form-control" readonly name="ivacalc" value="0.00" >
+                                </div>
+                                <div class="card-body">
+                                    <label>Redondeo aplicado</label>
+                                    {{ form.rounding_amount }}
                                 </div>
                                 <div class="card-body">
                                     <label>Total a pagar</label>

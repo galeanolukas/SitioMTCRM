@@ -415,6 +415,9 @@ class SaleForm(ModelForm):
                     'readonly': True,
                     'class': 'form-control',
             }),
+            'rounding_amount': TextInput(attrs={
+                    'class': 'form-control',
+            }),
             'payment_method': Select(
                 attrs={
                     'class': 'form-control',

@@ -1413,6 +1413,7 @@ class SaleCreateView(LoginRequiredMixin, ValidatePermissionRequiredMixin, Create
                     sale.subtotal = vents['subtotal']
                     sale.iva = vents['iva']
                     sale.total = vents['total']
+                    sale.rounding_amount = vents.get('rounding_amount') or 0
                     sale.payment_method = vents.get('payment_method', 'cash')
                     
                     # Guardar información de lista de precios y descuento
@@ -1567,11 +1568,27 @@ class SaleUpdateView(LoginRequiredMixin, ValidatePermissionRequiredMixin, Update
 
                     sale = self.get_object()
                     old_payment = sale.payment_method
-                    sale.date_joined = vents['date_joined']
+                    # El form manda solo la fecha (YYYY-MM-DD): conservar la
+                    # hora original para que la venta no salte a las 00:00
+                    raw_date = (vents.get('date_joined') or '').strip()
+                    new_dt = None
+                    for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+                        try:
+                            new_dt = datetime.strptime(raw_date, fmt)
+                            break
+                        except (ValueError, TypeError):
+                            continue
+                    if new_dt:
+                        if len(raw_date) <= 10:
+                            old_local = timezone.localtime(sale.date_joined)
+                            new_dt = new_dt.replace(hour=old_local.hour, minute=old_local.minute,
+                                                    second=old_local.second)
+                        sale.date_joined = timezone.make_aware(new_dt, timezone.get_current_timezone())
                     sale.cli_id = vents.get('cli') or None
                     sale.subtotal = vents['subtotal']
                     sale.iva = vents['iva']
                     sale.total = vents['total']
+                    sale.rounding_amount = vents.get('rounding_amount') or 0
                     new_payment = vents.get('payment_method')
                     if new_payment and new_payment != old_payment:
                         valid = dict(payment_method_choices)
