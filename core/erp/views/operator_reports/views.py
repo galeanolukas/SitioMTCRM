@@ -2250,6 +2250,7 @@ def generate_cc_pdf_report(start_date, end_date, company_id, user):
     date_small = ParagraphStyle('CCDate', parent=normal_style, fontSize=7.5, leading=9)
     money_style = ParagraphStyle('CCMoney', parent=normal_style, fontSize=7.5, leading=9, alignment=2)
     money_bold = ParagraphStyle('CCMoneyBold', parent=money_style, fontSize=8, fontName=font_name)
+    money_bold_small = ParagraphStyle('CCMoneyBoldSmall', parent=money_style, fontSize=6.8, fontName=font_name)
 
     def money_cell(amount, bold=False):
         return Paragraph(fmt_money_ar(amount) if amount else '', money_bold if bold else money_style)
@@ -2293,12 +2294,12 @@ def generate_cc_pdf_report(start_date, end_date, company_id, user):
         ])
         row_bg.append((idx + 1, estado_bg.get(r['estado'], colors.white)))
 
-    # Fila de totales
+    # Fila de totales (fuente más chica: los montos de 7+ cifras no entran a 8pt)
     table_data.append([
         Paragraph('Totales', money_bold), '',
         Paragraph(f"{totals['count']} cuentas", cell_style),
-        money_cell(totals['total_fiado'], bold=True),
-        money_cell(totals['debe_saldo'], bold=True),
+        Paragraph(fmt_money_ar(totals['total_fiado']), money_bold_small),
+        Paragraph(fmt_money_ar(totals['debe_saldo']), money_bold_small),
         '',
         Paragraph(f"{totals['cobradas_count']} cobradas", cell_style),
         '',
