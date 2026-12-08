@@ -1505,6 +1505,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     sales_list.sort(key=lambda x: x['sort_key'], reverse=True)
 
     date_small = ParagraphStyle('DateCell', parent=normal_style, fontSize=8, leading=9.5)
+    products_small = ParagraphStyle('ProductsCell', parent=normal_style, fontSize=7, leading=8.5)
 
     # Agregar filas de ventas a la tabla
     for sale in sales_list:
@@ -1517,7 +1518,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         cobros_total += sale['cc_payment']
 
         # Usar Paragraph para los productos y fecha con word wrapping
-        products_paragraph = Paragraph(sale['products'].replace('\n', '<br/>'), normal_style)
+        products_paragraph = Paragraph(sale['products'].replace('\n', '<br/>'), products_small)
         date_paragraph = Paragraph(sale['date'], date_small)
 
         table_data.append([
