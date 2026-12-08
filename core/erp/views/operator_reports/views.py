@@ -1355,14 +1355,14 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     money_style = ParagraphStyle(
         'MoneyCell',
         parent=normal_style,
-        fontSize=8.5,
-        leading=10,
+        fontSize=7.5,
+        leading=9,
         alignment=2,  # Right
     )
     money_style_bold = ParagraphStyle(
         'MoneyCellBold',
         parent=money_style,
-        fontSize=9,
+        fontSize=8,
         fontName=font_name,
     )
     def money_cell(amount, bold=False):
@@ -1545,20 +1545,8 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         money_cell(ventas_dia_total, bold=True)
     ])
 
-    # Add grand total row (white background) - last row
-    table_data.append([
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        money_cell(ventas_dia_total, bold=True)
-    ])
-
     # Create table with optimized column widths for A4 retrato (8 columnas)
-    sales_table = Table(table_data, colWidths=[0.85*inch, 1.95*inch, 0.72*inch, 0.72*inch, 0.72*inch, 0.72*inch, 0.72*inch, 0.85*inch])
+    sales_table = Table(table_data, colWidths=[0.72*inch, 1.63*inch, 0.78*inch, 0.78*inch, 0.78*inch, 0.78*inch, 0.78*inch, 0.9*inch])
     sales_table.setStyle(TableStyle([
         # Header styling
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
@@ -1571,39 +1559,29 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
         ('TOPPADDING', (0, 0), (-1, 0), 4),  # Reducido de 6 a 4
         
         # Data rows styling
-        ('BACKGROUND', (0, 1), (-1, -3), colors.white),
-        ('TEXTCOLOR', (0, 1), (-1, -3), colors.black),
-        ('ALIGN', (1, 1), (-1, -3), 'CENTER'),  # Solo columnas de montos centradas
-        ('ALIGN', (0, 1), (0, -3), 'LEFT'),       # Primera columna (productos) alineada a la izquierda
-        ('FONTNAME', (0, 1), (-1, -3), font_name),
-        ('FONTSIZE', (0, 1), (-1, -3), 8),  # Reducido de 9 a 8
-        ('BOTTOMPADDING', (0, 1), (-1, -3), 3),  # Reducido de 4 a 3
-        ('TOPPADDING', (0, 1), (-1, -3), 3),  # Reducido de 4 a 3
+        ('BACKGROUND', (0, 1), (-1, -2), colors.white),
+        ('TEXTCOLOR', (0, 1), (-1, -2), colors.black),
+        ('ALIGN', (1, 1), (-1, -2), 'CENTER'),  # Solo columnas de montos centradas
+        ('ALIGN', (0, 1), (0, -2), 'LEFT'),       # Primera columna (productos) alineada a la izquierda
+        ('FONTNAME', (0, 1), (-1, -2), font_name),
+        ('FONTSIZE', (0, 1), (-1, -2), 8),  # Reducido de 9 a 8
+        ('BOTTOMPADDING', (0, 1), (-1, -2), 3),  # Reducido de 4 a 3
+        ('TOPPADDING', (0, 1), (-1, -2), 3),  # Reducido de 4 a 3
         # Padding mínimo en columnas de montos (2-7) para que entren valores grandes
         ('LEFTPADDING', (2, 1), (-1, -1), 2),
         ('RIGHTPADDING', (2, 1), (-1, -1), 2),
         ('GRID', (0, 0), (-1, -1), 1, colors.black),
-        ('VALIGN', (0, 1), (-1, -3), 'TOP'),     # Alinear texto hacia arriba para múltiples líneas
-        
-        # Summary row styling (gray background) - penultimate row
-        ('BACKGROUND', (0, -2), (-1, -2), colors.lightgrey),
-        ('TEXTCOLOR', (0, -2), (-1, -2), colors.black),
-        ('ALIGN', (0, -2), (-1, -2), 'CENTER'),
-        ('FONTNAME', (0, -2), (-1, -2), font_name),
-        ('FONTSIZE', (0, -2), (-1, -2), 9),  # Reducido de 10 a 9
-        ('BOLD', (0, -2), (-1, -2), True),
-        ('BOTTOMPADDING', (0, -2), (-1, -2), 4),  # Reducido de 6 a 4
-        ('TOPPADDING', (0, -2), (-1, -2), 4),  # Reducido de 6 a 4
-        
-        # Grand total row styling - fondo blanco, texto negro negrita (last row)
-        ('BACKGROUND', (0, -1), (-1, -1), colors.white),
+        ('VALIGN', (0, 1), (-1, -2), 'TOP'),     # Alinear texto hacia arriba para múltiples líneas
+
+        # Summary row styling (gray background) - última fila
+        ('BACKGROUND', (0, -1), (-1, -1), colors.lightgrey),
         ('TEXTCOLOR', (0, -1), (-1, -1), colors.black),
         ('ALIGN', (0, -1), (-1, -1), 'CENTER'),
         ('FONTNAME', (0, -1), (-1, -1), font_name),
-        ('FONTSIZE', (0, -1), (-1, -1), 10),  # Reducido de 11 a 10
+        ('FONTSIZE', (0, -1), (-1, -1), 9),  # Reducido de 10 a 9
         ('BOLD', (0, -1), (-1, -1), True),
-        ('BOTTOMPADDING', (0, -1), (-1, -1), 6),  # Reducido de 8 a 6
-        ('TOPPADDING', (0, -1), (-1, -1), 8)
+        ('BOTTOMPADDING', (0, -1), (-1, -1), 4),  # Reducido de 6 a 4
+        ('TOPPADDING', (0, -1), (-1, -1), 4),  # Reducido de 6 a 4
     ]))
     
     story.append(sales_table)
