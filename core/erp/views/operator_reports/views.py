@@ -1484,7 +1484,7 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
 
         # Formatear fecha y hora con zona horaria local - hora en salto de línea
         date_joined = timezone.localtime(sale.date_joined)
-        formatted_date = f"{date_joined.strftime('%d/%m/%Y')}<br/>{date_joined.strftime('%H:%M')}"
+        formatted_date = f"{date_joined.strftime('%d/%m/%y')}<br/>{date_joined.strftime('%H:%M')}"
 
         sales_list.append({
             'date': formatted_date,
