@@ -536,6 +536,12 @@ def actualizar_margen_remito(request, pk):
             # Formato anterior: {margins: {prod_id: margin}}
             items = [{'id': pid, 'margin': m} for pid, m in data.get('margins', {}).items()]
         prod_ids = {pid for pid in remito.detalleremito_set.values_list('prod_id', flat=True) if pid}
+        detalles = {d.prod_id: d for d in remito.detalleremito_set.all()}
+        ajuste = Decimal('1') + (remito.ajuste_costo_pct or Decimal('0')) / Decimal('100')
+        iva_incluido = bool(
+            remito.iva_porcentaje and remito.iva_porcentaje > 0
+            and getattr(remito, 'iva_modo', 'incluido') != 'agregado'
+        )
 
         snapshot = []
         count = 0
@@ -557,7 +563,17 @@ def actualizar_margen_remito(request, pk):
                 if rate > Decimal('1'):
                     rate = rate / Decimal('100')
                 discount = prod.get_supplier_discount()
-                cost_after_discount = (prod.cost_price or Decimal('0')) * (Decimal('1') - discount / Decimal('100'))
+                # Base del calculo: el costo que va a quedar al procesar el
+                # remito (PU de la linea), no el costo viejo del producto. Si
+                # se usa prod.cost_price, el margen implicito queda calculado
+                # sobre un costo viejo y procesar_remito "estira" el PVP por
+                # el % de aumento del costo.
+                costo_base = prod.cost_price or Decimal('0')
+                detalle = detalles.get(pid)
+                if detalle and detalle.precio_unitario and detalle.precio_unitario > 0:
+                    iva_divisor = (Decimal('1') + _line_iva_rate(remito, prod)) if iva_incluido else Decimal('1')
+                    costo_base = (detalle.precio_unitario / iva_divisor * ajuste).quantize(Decimal('0.01'))
+                cost_after_discount = costo_base * (Decimal('1') - discount / Decimal('100'))
                 cost_with_freight = cost_after_discount * (Decimal('1') + (prod.freight_percentage or Decimal('0')) / Decimal('100'))
 
                 pvp_final_in = item.get('pvp_final')
@@ -592,12 +608,12 @@ def actualizar_margen_remito(request, pk):
                 if pvp_final_in is not None:
                     prod.pvp_final = pvpf.quantize(Decimal('0.01'))
                     prod.pvp = (prod.pvp_final / (Decimal('1') + rate)).quantize(Decimal('0.01'))
-                    if prod.cost_price and prod.cost_price > 0 and cost_with_freight > 0:
+                    if cost_with_freight > 0:
                         implied = ((prod.pvp / cost_with_freight) - Decimal('1')) * Decimal('100')
                         prod.margin_percentage = implied.quantize(Decimal('0.01'))
                 else:
                     prod.margin_percentage = new_margin
-                    if prod.cost_price and prod.cost_price > 0:
+                    if cost_with_freight > 0:
                         # Misma fórmula que adjust_margin: costo - descuento prov. + flete, x margen, redondeo
                         new_pvp = (cost_with_freight * (Decimal('1') + new_margin / Decimal('100'))).quantize(Decimal('0.01'))
                         prod.pvp = Decimal(math.ceil(float(new_pvp)))
