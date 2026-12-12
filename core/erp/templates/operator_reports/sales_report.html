@@ -40,6 +40,7 @@
                                 <select name="report_format" id="report_format" class="form-control">
                                     <option value="payment">Por Método de Pago</option>
                                     <option value="products">Ranking de Productos</option>
+                                    <option value="stock_control">Control de Stock</option>
                                     <option value="fiscal">Detalle Fiscal (IVA/AFIP)</option>
                                     <option value="cc">Cuentas Corrientes (debe/cobradas)</option>
                                     <option value="ai_analysis">Análisis Inteligente (IA) — en desarrollo</option>
@@ -327,9 +328,16 @@ $(document).ready(function() {
     // Mostrar/ocultar checkbox "Solo productos con ventas" según el formato
     $('#report_format').on('change', function() {
         const fmt = $(this).val();
-        $('#only-sold-row').toggle(fmt === 'products');
-        // Sin exportación para el análisis IA
+        const showOnlySold = fmt === 'products' || fmt === 'stock_control';
+        $('#only-sold-row').toggle(showOnlySold);
+        if (fmt === 'stock_control') {
+            $('#only-sold-row label').html('<strong>Solo productos con movimientos</strong> — oculta los artículos sin actividad en el período');
+        } else {
+            $('#only-sold-row label').html('<strong>Solo productos con ventas</strong> — oculta los artículos sin salidas en el período');
+        }
+        // Sin exportación para el análisis IA; control de stock solo CSV
         $('.export-buttons-container').closest('.row').toggle(fmt !== 'ai_analysis');
+        $('.export-btn-excel, .export-btn-pdf').toggle(fmt !== 'stock_control');
     });
 
     // Initialize state
@@ -385,6 +393,8 @@ function displayReport(data) {
         displayFiscalReport(data);
     } else if (data.report_format === 'cc') {
         displayCCReport(data);
+    } else if (data.report_format === 'stock_control') {
+        displayStockControlReport(data);
     } else {
         // Mostrar reporte por método de pago (original)
         displayPaymentReport(data);
@@ -467,6 +477,80 @@ function displayFiscalReport(data) {
     $('#empty-state').hide();
     $('#report-table').show();
     $('#observations-section').show();
+}
+
+function displayStockControlReport(data) {
+    const tbody = $('#sales-tbody');
+    tbody.empty();
+
+    const tableHead = $('#table-head');
+    tableHead.html(`
+        <tr>
+            <th>Producto</th>
+            <th>Tenía</th>
+            <th>+ Entró</th>
+            <th>− Salió</th>
+            <th>± Ajustes</th>
+            <th>= Al cierre</th>
+            <th>Stock ahora</th>
+        </tr>
+    `);
+
+    if (!data.rows || data.rows.length === 0) {
+        $('#empty-state').show();
+        $('#report-table').hide();
+        $('#table-foot').empty();
+        return;
+    }
+
+    const fmtN = n => (n > 0 ? '+' : '') + n.toLocaleString('es-AR');
+    let totIn = 0, totOut = 0, totAdj = 0;
+
+    data.rows.forEach(function(r) {
+        totIn += r.stock_in; totOut += r.exits; totAdj += r.adjust_total;
+
+        const inCell = r.stock_in > 0
+            ? `<strong class="text-success">${fmtN(r.stock_in)}</strong><br><small class="text-muted">${r.stock_in_detail}</small>`
+            : '—';
+        const exitsCell = `<strong>${r.exits.toLocaleString('es-AR')}</strong>` +
+            (r.exits_detail ? `<br><small class="text-muted">${r.exits_detail}</small>` : '');
+        const adjCell = r.adjusts.length
+            ? `<strong>${fmtN(r.adjust_total)}</strong><br><small class="text-warning">` +
+              r.adjusts.map(a => `${fmtN(Math.round(a.qty))} ${a.label}`).join('<br>') + '</small>'
+            : '—';
+        const postNote = r.post_period !== 0
+            ? `<br><small class="text-muted">${fmtN(r.post_period)} después del cierre</small>`
+            : '<br><small class="text-success"><i class="fas fa-check"></i> sin cambios</small>';
+        const nowCell = `<strong class="text-primary" style="font-size:1.1em">${r.stock_now.toLocaleString('es-AR')}</strong>${postNote}`;
+
+        tbody.append(`
+            <tr>
+                <td>${r.product}</td>
+                <td class="text-right">${r.stock_start.toLocaleString('es-AR')}</td>
+                <td class="text-right">${inCell}</td>
+                <td class="text-right">${exitsCell}</td>
+                <td class="text-right">${adjCell}</td>
+                <td class="text-right">${r.stock_end.toLocaleString('es-AR')}</td>
+                <td class="text-right">${nowCell}</td>
+            </tr>
+        `);
+    });
+
+    $('#table-foot').html(`
+        <tr class="font-weight-bold bg-info text-white">
+            <td>Total</td>
+            <td></td>
+            <td class="text-right">${fmtN(totIn)}</td>
+            <td class="text-right">${totOut.toLocaleString('es-AR')}</td>
+            <td class="text-right">${fmtN(totAdj)}</td>
+            <td></td>
+            <td></td>
+        </tr>
+    `);
+
+    $('#empty-state').hide();
+    $('#report-table').show();
+    $('#observations-section, #ai-report').hide();
 }
 
 function displayProductsReport(data) {

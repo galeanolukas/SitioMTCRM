@@ -259,6 +259,224 @@ def get_product_ranking_data(sales, start_date, end_date, company_id=None, categ
     return product_sales_data, grand_total
 
 
+def get_stock_control_data(start_date, end_date, company_id=None, category_id=None, only_active=False):
+    """Control de stock por producto, formato simple:
+    Tenía + Entró − Salió ± Ajustes = Al cierre | Ahora (stock real al consultar).
+
+    - Salió: unidades que dejaron el depósito (mostrador + fiadas + anuladas sin devolución).
+    - Ajustes: todo otro movimiento auditado del período (devoluciones, correcciones,
+      ediciones de venta, anulaciones de remito/fiado, transferencias salientes…).
+    - Ahora: stock real del producto al momento de la consulta (no el del cierre);
+      'post_period' muestra cuánto se movió después del fin del período.
+    """
+    from collections import defaultdict
+
+    # Inventario base
+    inv_qs = Product.objects.all().order_by('name')
+    if company_id:
+        inv_qs = inv_qs.filter(company_id=company_id)
+    if category_id:
+        inv_qs = inv_qs.filter(cat_id=category_id)
+    products = list(inv_qs)
+    prod_ids = [p.id for p in products]
+
+    date_range = [start_date, end_date] if start_date and end_date else None
+
+    # Cobros de CC que generaron venta (se excluyen de DetSale para no duplicar)
+    cobro_sales = EmployeeAccountSale.objects.filter(
+        is_paid=True, related_sale_id__isnull=False)
+    if company_id:
+        cobro_sales = cobro_sales.filter(company_id=company_id)
+    cobro_sale_ids = cobro_sales.values('related_sale_id')
+
+    # Salidas por mostrador: ventas confirmadas (sin 'debt' ni cobros de CC)
+    counter_qs = DetSale.objects.filter(
+        sale__is_budget=False, sale__status='confirmed'
+    ).exclude(sale__payment_method='debt').exclude(sale_id__in=cobro_sale_ids)
+    if company_id:
+        counter_qs = counter_qs.filter(sale__company_id=company_id)
+    if date_range:
+        counter_qs = counter_qs.filter(sale__date_joined__date__range=date_range)
+    if category_id:
+        counter_qs = counter_qs.filter(prod__cat_id=category_id)
+    counter_map = {r['prod_id']: float(r['q'] or 0)
+                   for r in counter_qs.values('prod_id').annotate(q=Sum('cant'))}
+
+    # Salidas por fiado (cuentas corrientes no anuladas)
+    fiado_qs = DetEmployeeAccount.objects.filter(employee_account__is_cancelled=False)
+    if company_id:
+        fiado_qs = fiado_qs.filter(employee_account__company_id=company_id)
+    if date_range:
+        fiado_qs = fiado_qs.filter(employee_account__date_joined__date__range=date_range)
+    if category_id:
+        fiado_qs = fiado_qs.filter(prod__cat_id=category_id)
+    fiado_map = {r['prod_id']: float(r['q'] or 0)
+                 for r in fiado_qs.values('prod_id').annotate(q=Sum('cant'))}
+
+    # Unidades de ventas ANULADAS en el período sin devolución de stock
+    anul_qs = DetSale.objects.filter(sale__status='cancelled', sale__is_budget=False)
+    if company_id:
+        anul_qs = anul_qs.filter(sale__company_id=company_id)
+    if date_range:
+        anul_qs = anul_qs.filter(sale__date_joined__date__range=date_range)
+    if category_id:
+        anul_qs = anul_qs.filter(prod__cat_id=category_id)
+    anul_map = {}
+    for r in anul_qs.values('prod_id').annotate(q=Sum('cant')):
+        anul_map[r['prod_id']] = {'qty': float(r['q'] or 0), 'tickets': set()}
+    for d in anul_qs.values('prod_id', 'sale_id'):
+        anul_map[d['prod_id']]['tickets'].add(d['sale_id'])
+
+    # Devoluciones por anulación: netean las anuladas del período; el resto
+    # (devoluciones de ventas viejas) queda como ajuste positivo
+    cancel_qs = StockMovement.objects.filter(
+        product_id__in=prod_ids, movement_type='sale_cancel', quantity__gt=0)
+    if company_id:
+        cancel_qs = cancel_qs.filter(company_id=company_id)
+    if date_range:
+        cancel_qs = cancel_qs.filter(created_at__date__range=date_range)
+    dev_ant_map = defaultdict(float)
+    for m in cancel_qs.values('product_id', 'sale_id', 'quantity'):
+        pid, sid, q = m['product_id'], m['sale_id'], float(m['quantity'] or 0)
+        nd = anul_map.get(pid)
+        if nd and sid in nd['tickets']:
+            nd['qty'] -= q
+        else:
+            dev_ant_map[pid] += q
+
+    # Stock al cierre e inicio del período (reconstruido desde movimientos)
+    stock_map, stock_start_map = {}, {}
+    if end_date:
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__lte=end_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_after'):
+            stock_map[m['product_id']] = float(m['stock_after'])
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__gt=end_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_before'):
+            stock_map.setdefault(m['product_id'], float(m['stock_before']))
+    if start_date:
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__lt=start_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_after'):
+            stock_start_map[m['product_id']] = float(m['stock_after'])
+        for m in StockMovement.objects.filter(
+                product_id__in=prod_ids, created_at__date__gte=start_date
+        ).order_by('created_at', 'id').values('product_id', 'stock_before'):
+            stock_start_map.setdefault(m['product_id'], float(m['stock_before']))
+
+    # Entradas del período: cargas, remitos, importaciones, syncs, transferencias
+    ENTRY_TYPES = ('manual', 'remito', 'quick_add', 'import', 'sync', 'transfer')
+    ENTRY_LABELS = {
+        'manual': 'Manual', 'remito': 'Remito', 'quick_add': 'Carga rápida',
+        'import': 'Importación', 'sync': 'Sync', 'transfer': 'Transfer.',
+    }
+    entry_map = {}
+    entry_qs = StockMovement.objects.filter(
+        product_id__in=prod_ids, movement_type__in=ENTRY_TYPES, quantity__gt=0)
+    if company_id:
+        entry_qs = entry_qs.filter(company_id=company_id)
+    if date_range:
+        entry_qs = entry_qs.filter(created_at__date__range=date_range)
+    for m in entry_qs.order_by('created_at', 'id').values(
+            'product_id', 'quantity', 'created_at', 'movement_type', 'stock_before'):
+        e = entry_map.setdefault(m['product_id'], {'qty': 0.0, 'loads': 0})
+        e['qty'] += float(m['quantity'])
+        e['loads'] += 1
+        e['last_at'] = m['created_at']
+        e['last_type'] = m['movement_type']
+        e['last_before'] = float(m['stock_before'])
+
+    # Ajustes: cualquier movimiento auditado del período que no sea venta/fiado
+    # ni entrada de mercadería (devoluciones, correcciones, ediciones, anulaciones)
+    ADJ_LABELS = {
+        'sale_cancel': 'Devolución', 'employee_account_cancel': 'Fiado anulado',
+        'sale_edit': 'Edición de venta', 'sale_delete': 'Venta eliminada',
+        'remito_cancel': 'Remito anulado', 'manual': 'Ajuste manual',
+        'transfer': 'Transferencia', 'remito': 'Remito', 'import': 'Importación',
+        'quick_add': 'Carga rápida', 'sync': 'Sync',
+    }
+    adj_qs = StockMovement.objects.filter(product_id__in=prod_ids).exclude(
+        movement_type__in=('sale', 'employee_account'))
+    if company_id:
+        adj_qs = adj_qs.filter(company_id=company_id)
+    if date_range:
+        adj_qs = adj_qs.filter(created_at__date__range=date_range)
+    adj_map = defaultdict(lambda: defaultdict(float))
+    for m in adj_qs.values('product_id', 'movement_type').annotate(q=Sum('quantity')):
+        pid, mt, q = m['product_id'], m['movement_type'], float(m['q'] or 0)
+        if mt in ENTRY_TYPES and q > 0:
+            continue  # ya contado como entrada
+        if mt == 'sale_cancel' and q > 0:
+            continue  # devoluciones: se netean/suman en dev_ant
+        adj_map[pid][mt] += q
+
+    rows = []
+    for product in products:
+        stock_end = stock_map.get(product.id, float(product.stock or 0))
+        stock_start = stock_start_map.get(product.id, stock_end)
+        stock_now = float(product.stock or 0)
+
+        counter = counter_map.get(product.id, 0.0)
+        fiado = fiado_map.get(product.id, 0.0)
+        nd = anul_map.get(product.id)
+        anul_nd = nd['qty'] if nd and nd['qty'] > 0.01 else 0.0
+        exits = counter + fiado + anul_nd
+
+        ent = entry_map.get(product.id)
+        stock_in = ent['qty'] if ent else 0.0
+        in_detail = ''
+        if ent:
+            in_detail = '%s · %s · había %d al cargar' % (
+                timezone.localtime(ent['last_at']).strftime('%d/%m %H:%M'),
+                ENTRY_LABELS.get(ent['last_type'], ent['last_type']),
+                round(ent['last_before']))
+            if ent['loads'] > 1:
+                in_detail += ' (×%d cargas)' % ent['loads']
+
+        adjusts = []
+        adjust_total = 0.0
+        if dev_ant_map.get(product.id, 0.0) > 0.01:
+            q = dev_ant_map[product.id]
+            adjusts.append({'label': 'Devolución', 'qty': q})
+            adjust_total += q
+        for mt, q in adj_map.get(product.id, {}).items():
+            if abs(q) > 0.01:
+                adjusts.append({'label': ADJ_LABELS.get(mt, mt), 'qty': q})
+                adjust_total += q
+
+        # Residual: lo que cambió el stock sin explicación en los movimientos
+        expected = stock_start + stock_in + adjust_total - exits
+        residual = stock_end - expected
+        if abs(residual) > 0.5:
+            adjusts.append({'label': 'Sin registrar', 'qty': residual})
+            adjust_total += residual
+
+        row = {
+            'product': product.name,
+            'stock_start': int(round(stock_start)),
+            'stock_in': int(round(stock_in)),
+            'stock_in_detail': in_detail,
+            'exits': int(round(exits)),
+            'exits_detail': ' · '.join(filter(None, [
+                '%d vendidas' % round(counter) if counter else '',
+                '%d fiadas' % round(fiado) if fiado else '',
+                '%d anulada s/dev' % round(anul_nd) if anul_nd else '',
+            ])),
+            'adjust_total': int(round(adjust_total)),
+            'adjusts': adjusts,
+            'stock_end': int(round(stock_end)),
+            'stock_now': int(round(stock_now)),
+            'post_period': int(round(stock_now - stock_end)),
+            'has_activity': bool(exits or stock_in or adjusts or (stock_now - stock_end)),
+        }
+        if not only_active or row['has_activity']:
+            rows.append(row)
+
+    rows.sort(key=lambda r: (-r['exits'], r['product']))
+    return rows
+
+
 def _cc_metodo_cobro(sale):
     """Texto del método de cobro de una venta de cobro de CC (maneja combinados)."""
     if not sale:
@@ -461,6 +679,24 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                             'success': False,
                             'error': f'Error al procesar productos: {str(e)}'
                         }
+
+                elif report_format == 'stock_control':
+                    # Control de stock: tenía + entró − salió ± ajustes = cierre | ahora
+                    try:
+                        rows = get_stock_control_data(
+                            start_date, end_date, company_id=active_cid,
+                            category_id=category_id, only_active=only_sold)
+                        data = {
+                            'success': True,
+                            'report_format': 'stock_control',
+                            'rows': rows,
+                            'period_type': report_type,
+                            'start_date': start_date,
+                            'end_date': end_date,
+                        }
+                    except Exception as e:
+                        print(f"Error en control de stock: {e}")
+                        data = {'success': False, 'error': f'Error en control de stock: {str(e)}'}
 
                 elif report_format == 'cc':
                     # Control de cuentas corrientes: debe/fiados y cobradas del período
@@ -809,6 +1045,38 @@ def operator_sales_export(request):
                 writer.writerow(['Que quedaron debiendo', totals['debe_count'], '', totals['debe_total'], '', 'Saldo:', totals['debe_saldo']])
                 writer.writerow(['Cobradas en el período', totals['cobradas_count'], '', totals['cobradas_total']])
 
+                return response
+
+            # Control de stock
+            if report_format == 'stock_control':
+                rows = get_stock_control_data(
+                    start_date, end_date, company_id=active_cid,
+                    category_id=category_id, only_active=only_sold)
+
+                response = HttpResponse(content_type='text/csv')
+                response['Content-Disposition'] = f'attachment; filename="control_stock_{start_date}_al_{end_date}.csv"'
+
+                writer = csv.writer(response)
+                company_name = "Todas las Empresas"
+                if active_cid:
+                    try:
+                        company_name = Company.objects.get(id=active_cid).name
+                    except Company.DoesNotExist:
+                        pass
+                writer.writerow([f"CONTROL DE STOCK - {company_name}"])
+                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
+                writer.writerow([])
+
+                writer.writerow(['Producto', 'Tenía', 'Entró', 'Salió', 'Detalle salidas',
+                                 'Ajustes', 'Detalle ajustes', 'Al cierre', 'Stock ahora', 'Dif. post período'])
+                for r in rows:
+                    adj_detail = ' · '.join('%+d %s' % (round(a['qty']), a['label']) for a in r['adjusts'])
+                    writer.writerow([
+                        r['product'], r['stock_start'], r['stock_in'], r['exits'],
+                        r['exits_detail'], r['adjust_total'], adj_detail,
+                        r['stock_end'], r['stock_now'], r['post_period']
+                    ])
                 return response
 
             # Si es formato de productos, generar CSV de ranking

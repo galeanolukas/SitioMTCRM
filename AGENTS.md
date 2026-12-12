@@ -605,3 +605,73 @@ y el resumen lleva generado_por + empresa del usuario.
   "sí volvió"; mercadería entregada sin ticket válido = "no volvió"**.
 - Verificado que el faltante fantasma de 10 PM (27/11→03/12) NO se explica por
   anuladas sin devolución: todas las anuladas de esa ventana devolvieron stock.
+
+## 08/12 — Categoría "FUNDAS Y ESTUCHES" creada (DJP, emp7)
+
+Pablo quería filtrar el reporte de ventas por tipo de producto. En DJP el campo
+`cat` se usa como marca (NUSDEO, SAMBONG, ONLY ONE...), no como tipo. Solución:
+
+- Creada `Category` id=8403 "FUNDAS Y ESTUCHES" (company 7, type 'category').
+- Reasignados **106 productos** cuyo nombre empieza con `FUNDA`/`ESTUCHE`
+  (vía `Product.objects.filter(name__iregex=r'^(FUNDA|ESTUCHE)').update(cat=...)`).
+  Origen: NUSDEO 49, ONLY ONE 32, JINCHUAN 7, ANCONA 4, DOBLE AA 3, WESTERN 3 + singles.
+- Excluidos a propósito (~37): instrumentos que "incluyen" funda/estuche
+  (acordeones, guitarras, ukeleles "con funda", micrófonos "con estuche",
+  soporte "mas funda") y "COVER MIC" (cubremics, no estuches).
+- Categorías ONLY ONE y MUSIC AREA quedaron en 0 productos (todos eran fundas).
+- El proveedor NO se tocó — el filtro del reporte es por categoría.
+- OJO: el filtro `detsale__prod__cat_id` trae ventas que *contienen* al menos
+  un producto de la categoría — la fila muestra todos los ítems del ticket.
+
+## 09/12 — Jornada DJP (emp7): remitos, costos y redondeo de precios
+
+- **Categoría FUNDAS Y ESTUCHES** (id 8403): 106 productos reasignados
+  (nombre empieza FUNDA/ESTUCHE). Pablo filtra el reporte de ventas por esa
+  categoría. Proveedores intactos.
+- **Fix venta editada** (deploy `9525be33`): el form de edición no mandaba
+  `rounding_amount` ni hora → pisaba el total sin redondeo y la fecha a 00:00
+  ("la venta se borró"). Campo agregado + se conserva la hora original.
+  Reparada #7544 a mano (total $15.500, CashMovement +$4.500 por diferencia
+  cobrada de más, caja #389).
+- **Bug margen implícito** (deploy `0d648045`): `actualizar_margen_remito`
+  computaba el margen del pvp_final tipeado sobre `prod.cost_price` VIEJO;
+  `procesar_remito` recalcula con el costo nuevo → el precio se estiraba por
+  el % de aumento del costo. Ahora la base es el PU de la línea (como la
+  vista previa). Reparados: #88697 →16000, #88813 →7000, #88996 →147000
+  (había quedado 269478 por costo casi x2). Otros 12 ítems normalizados a
+  números redondos con margen implícito.
+- **Convención útil**: descuento por UN solo producto en remito → cargar la
+  línea a PRECIO DE LISTA + observación con lo realmente pagado (remito #227:
+  Gauchita pagado 3635.76, lista 4636, obs documenta los $200.048 de
+  diferencia). `ajuste_costo_pct` del remito solo sirve si el descuento es
+  parejo en todas las líneas.
+- **emp10**: caja de alas adeudada (ticket #7352 cobró 2, entregó 1; hoy se
+  despachó la pendiente) → StockMovement manual -1 en prod 90351 (29→28)
+  vinculado a la venta. NO editar el ticket ni crear venta de $0.
+- Pendiente: mic violín #88992 quedó 113815.02 (margen 45.15%) — no se
+  normalizó por no tener número redondo evidente.
+
+## 11-12/12 — emp10: desfases pata muslo y pollos ENERCOP
+
+- **#7662 anulada sin devolver stock**: Yasmin anuló venta (MP) y la rehizo
+  como #7664 (combined) usando `restore_stock=no` → la caja de pata muslo
+  se descontó dos veces. Reparado: StockMovement `sale_cancel` +1 en
+  prod 90348 (2→3) vinculado a la venta anulada. Enseñanza: para cambiar
+  SOLO el método de pago usar el lápiz (editar venta), no anular+rehacer;
+  y si anula, elegir "devolver stock: sí".
+- **Nota en movimiento #7588** (pata muslo cobrada 10/12 mañana,
+  mercadería retirada 09/12 noche): aclaración en su StockMovement.
+- **Venta no registrada = desfase de stock**: cobró $80.000 por MP
+  (1× N9 ENERCOP 90314) sin hacer ticket → físico 14 vs sistema 15.
+  N8 (90345) nunca estuvo mal (sistema 1 = físico 1; el "2 cajas" del
+  primer conteo fue error de conteo, no cruce con ticket #7681).
+  Reparado: Sale #7691 fechada 11/12 20:45 MP confirmed + StockMovement
+  `sale` -1 (15→14). La venta se fechó el día del cobro real (11/12)
+  para que entre en la planilla/caja de ese día. OJO campos Sale:
+  `cli` (no `client`), sin `notes`/`user` — nota en `budget_notes`,
+  usuario solo en el StockMovement.
+- **Doble movimiento manual en historial**: guardar el form de producto
+  dos veces (doble submit ~2s) loguea dos StockMovement "0→24" idénticos
+  — es set absoluto, NO duplica stock; solo duplica la línea. Cosmético.
+- Fiados pendientes emp10 al 12/12: CC#399 Braian $240.000 (3× N8),
+  CC#400 Sufi $160.000 (2× N9), ambos del 11/12 impagos.
