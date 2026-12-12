@@ -397,7 +397,9 @@ def get_stock_control_data(start_date, end_date, company_id=None, category_id=No
         'quick_add': 'Carga rápida', 'sync': 'Sync',
     }
     adj_qs = StockMovement.objects.filter(product_id__in=prod_ids).exclude(
-        movement_type__in=('sale', 'employee_account'))
+        movement_type__in=('sale', 'employee_account')).exclude(
+        movement_type__in=ENTRY_TYPES, quantity__gt=0).exclude(
+        movement_type='sale_cancel', quantity__gt=0)
     if company_id:
         adj_qs = adj_qs.filter(company_id=company_id)
     if date_range:
@@ -405,10 +407,6 @@ def get_stock_control_data(start_date, end_date, company_id=None, category_id=No
     adj_map = defaultdict(lambda: defaultdict(float))
     for m in adj_qs.values('product_id', 'movement_type').annotate(q=Sum('quantity')):
         pid, mt, q = m['product_id'], m['movement_type'], float(m['q'] or 0)
-        if mt in ENTRY_TYPES and q > 0:
-            continue  # ya contado como entrada
-        if mt == 'sale_cancel' and q > 0:
-            continue  # devoluciones: se netean/suman en dev_ant
         adj_map[pid][mt] += q
 
     rows = []
