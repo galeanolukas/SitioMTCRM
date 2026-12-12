@@ -652,7 +652,8 @@
         const margin = (parseFloat(p.margin_percentage) || 0) / 100;
         let prodRate = parseFloat(p.iva_rate) || 0;
         if (prodRate > 1) prodRate = prodRate / 100;
-        if (!prodRate) prodRate = 0.21;
+        // iva_rate=0 es exento/sin IVA (procesar_remito lo respeta igual);
+        // no asumir 21% o el preview muestra un pvp_final distinto al real.
         const costEff = costoNuevo * (1 - disc) * (1 + freight);
         const pvpNuevo = Math.ceil(costEff * (1 + margin));
         const pvpfNuevo = pvpNuevo * (1 + prodRate);
@@ -1015,6 +1016,18 @@
       ' — Costo c/todo (dto+flete+IVA): $' + (costoTodo * (1 + iva / 100)).toFixed(2) +
       ' — Final: $' + pvpFinal.toFixed(2);
     return { costo: costo, pvp: pvp, pvpFinal: pvpFinal };
+  }
+
+  // Toast liviano (el helper completo vive en el POS); aca solo se usa
+  // para avisos de exito del modal de producto.
+  function showToast(type, message) {
+    const cls = { success: 'success', error: 'danger', warning: 'warning', info: 'info' }[type] || 'info';
+    const div = document.createElement('div');
+    div.className = 'alert alert-' + cls;
+    div.style.cssText = 'position:fixed;top:15px;right:15px;z-index:9999;min-width:220px;max-width:340px;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+    div.textContent = message;
+    document.body.appendChild(div);
+    setTimeout(function () { div.remove(); }, 3000);
   }
 
   function guardarProductoModal() {
