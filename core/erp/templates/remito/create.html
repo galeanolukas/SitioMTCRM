@@ -566,6 +566,7 @@
     let total = 0;
     let totalNeto = 0;
     let totalIva = 0;
+    const ivaPorRate = {};
     const ivaRate = getIvaRate();
     const ivaModo = getIvaModo();
     const hasIva = ivaRate > 0 || ivaModo === 'agregado';
@@ -586,6 +587,7 @@
         }
         totalNeto += neto;
         totalIva += iva;
+        ivaPorRate[lineRateLabel] = (ivaPorRate[lineRateLabel] || 0) + iva;
       }
       total += neto + iva;
       const ivaCols = hasIva ? `
@@ -617,7 +619,15 @@
     document.getElementById('totalGeneral').textContent = '$' + total.toFixed(2);
     if (hasIva) {
       document.getElementById('totalNeto').textContent = '$' + totalNeto.toFixed(2);
-      document.getElementById('totalIva').textContent = '$' + totalIva.toFixed(2);
+      const ivaEl = document.getElementById('totalIva');
+      const tasas = Object.keys(ivaPorRate);
+      if (tasas.length > 1) {
+        // Facturas con IVA mixto: desglose por alicuota como en el comprobante
+        ivaEl.innerHTML = '$' + totalIva.toFixed(2) + '<br><small class="text-muted">' +
+          tasas.map(function (t) { return t + '%: $' + ivaPorRate[t].toFixed(2); }).join(' · ') + '</small>';
+      } else {
+        ivaEl.textContent = '$' + totalIva.toFixed(2);
+      }
     }
     renderImpacto();
   }
@@ -1111,7 +1121,9 @@
               precio_unitario: neto,
               bonif: _pendingLinea.bonif,
               subtotal: _pendingLinea.cantidad * neto,
-              iva_rate: _pendingLinea.iva_rate,
+              // IVA del producto recien guardado (fraccion, ya normalizada por
+              // el server); si no vino, la que tenia la fila al agregar.
+              iva_rate: isNaN(parseFloat(data.iva_rate)) ? _pendingLinea.iva_rate : parseFloat(data.iva_rate),
               prod_data: snap
             });
             _pendingLinea = null;
@@ -1183,9 +1195,13 @@
         };
         // Precargar la fila del remito segun el modo de precio activo
         const costoNeto = parseFloat(data.cost_price) || precios.costo;
-        const ivaPctNuevo = parseFloat(data.iva_rate);
+        // data.iva_rate viene como fraccion (0.105) pero el campo IVA% de la
+        // fila y estos calculos esperan porcentaje (10.5) — convertir una vez.
+        const ivaPctNuevoRaw = parseFloat(data.iva_rate);
+        const ivaPctNuevo = (isNaN(ivaPctNuevoRaw) || ivaPctNuevoRaw > 1)
+          ? ivaPctNuevoRaw : ivaPctNuevoRaw * 100;
         const ivaLineaEl = document.getElementById('ivaPctLinea');
-        if (ivaLineaEl && !isNaN(ivaPctNuevo) && ivaPctNuevo > 0) ivaLineaEl.value = ivaPctNuevo;
+        if (ivaLineaEl && !isNaN(ivaPctNuevo) && ivaPctNuevo > 0) ivaLineaEl.value = parseFloat(ivaPctNuevo.toFixed(4));
         const bonifEl = document.getElementById('bonifPct');
         const remitoLista = (getIvaModo() === 'agregado' && getPrecioEs() === 'lista');
         if (remitoLista) {
