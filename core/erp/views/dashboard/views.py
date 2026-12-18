@@ -1464,8 +1464,27 @@ def expense_export(request):
     from django.db.models.functions import TruncDay
     
     today = timezone.localdate()
-    start_date = request.GET.get('start_date', today.strftime('%Y-%m-%d'))
-    end_date = request.GET.get('end_date', today.strftime('%Y-%m-%d'))
+    start_date = request.GET.get('start_date')
+    end_date = request.GET.get('end_date')
+    period = request.GET.get('period')
+
+    if period and not (start_date or end_date):
+        if period == 'today':
+            start_date = end_date = today.strftime('%Y-%m-%d')
+        elif period == 'week':
+            sow = today - timedelta(days=today.weekday())
+            start_date, end_date = sow.strftime('%Y-%m-%d'), (sow + timedelta(days=6)).strftime('%Y-%m-%d')
+        elif period == 'month':
+            from calendar import monthrange
+            start_date = today.replace(day=1).strftime('%Y-%m-%d')
+            end_date = today.replace(day=monthrange(today.year, today.month)[1]).strftime('%Y-%m-%d')
+        elif period == 'year':
+            start_date = today.replace(month=1, day=1).strftime('%Y-%m-%d')
+            end_date = today.replace(month=12, day=31).strftime('%Y-%m-%d')
+    if not start_date:
+        start_date = today.strftime('%Y-%m-%d')
+    if not end_date:
+        end_date = today.strftime('%Y-%m-%d')
     
     # Filter expenses for the date range
     qs = Expense.objects.filter(date__range=[start_date, end_date], is_active=True).select_related('supplier', 'company')
@@ -1482,6 +1501,25 @@ def expense_export(request):
     # Get total sum
     total_amount = qs.aggregate(total=Sum('amount'))['total'] or 0
     total_count = qs.count()
+
+    # Balance clasificado: por motivo recurrente y por método de pago
+    from core.erp.models import EXPENSE_RECURRING_REASONS, EXPENSE_PAYMENT_METHOD_CHOICES
+    reason_labels = dict(EXPENSE_RECURRING_REASONS)
+    method_labels = dict(EXPENSE_PAYMENT_METHOD_CHOICES)
+    by_reason = [{
+        'label': reason_labels.get(r['recurring_reason'], r['recurring_reason'] or 'Sin clasificar'),
+        'total': r['total'],
+        'count': r['n'],
+    } for r in (qs.values('recurring_reason')
+                  .annotate(total=Sum('amount'), n=Count('id'))
+                  .order_by('-total'))]
+    by_method = [{
+        'label': method_labels.get(m['payment_method'], m['payment_method'] or 'Otro'),
+        'total': m['total'],
+        'count': m['n'],
+    } for m in (qs.values('payment_method')
+                  .annotate(total=Sum('amount'), n=Count('id'))
+                  .order_by('-total'))]
     
     # Prepare detailed rows with items as columns
     detailed_rows = []
@@ -1629,17 +1667,7 @@ def expense_export(request):
             title_style = styles['Heading1']
             heading_style = styles['Heading2']
             normal_style = styles['Normal']
-            
-            # Title
-            elements.append(Paragraph("REPORTE DE GASTOS", title_style))
-            elements.append(Spacer(1, 12))
-            elements.append(Paragraph(f"<b>Período:</b> {start_date} al {end_date}", normal_style))
-            elements.append(Spacer(1, 20))
-            
-            # Summary Table
-            elements.append(Paragraph("RESUMEN DE GASTOS", heading_style))
-            elements.append(Spacer(1, 12))
-            
+
             # Estilos de celda: texto con ajuste y montos alineados a la derecha
             cell_style = ParagraphStyle(
                 'ExpenseCell',
@@ -1654,6 +1682,58 @@ def expense_export(request):
                 leading=9.5,
                 alignment=2,  # Right
             )
+            cell_style_head = ParagraphStyle(
+                'ExpenseHead',
+                parent=cell_style,
+                textColor=colors.whitesmoke,
+            )
+            cell_style_head_right = ParagraphStyle(
+                'ExpenseHeadRight',
+                parent=cell_style_head,
+                alignment=2,
+            )
+
+            # Title
+            elements.append(Paragraph("REPORTE DE GASTOS", title_style))
+            elements.append(Spacer(1, 12))
+            elements.append(Paragraph(f"<b>Período:</b> {start_date} al {end_date}", normal_style))
+            elements.append(Paragraph(f"<b>Total del período:</b> {fmt_money_ar(total_amount)} ({total_count} gastos)", normal_style))
+            elements.append(Spacer(1, 20))
+
+            # Balance clasificado: por motivo + por método de pago
+            elements.append(Paragraph("BALANCE DEL PERÍODO", heading_style))
+            elements.append(Spacer(1, 8))
+
+            def _balance_table(rows):
+                data = [[Paragraph('Concepto', cell_style_head), Paragraph('Cant.', cell_style_head), Paragraph('Monto', cell_style_head_right)]]
+                for r in rows:
+                    data.append([
+                        Paragraph(str(r['label']), cell_style),
+                        Paragraph(str(r['count']), money_cell_style),
+                        Paragraph(fmt_money_ar(r['total']), money_cell_style),
+                    ])
+                t = Table(data, colWidths=[1.9*inch, 0.4*inch, 0.9*inch])
+                t.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                    ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.whitesmoke),
+                ]))
+                return t
+
+            elements.append(Paragraph("<b>Por motivo</b>", normal_style))
+            elements.append(Spacer(1, 4))
+            elements.append(_balance_table(by_reason))
+            elements.append(Spacer(1, 12))
+            elements.append(Paragraph("<b>Por método de pago</b>", normal_style))
+            elements.append(Spacer(1, 4))
+            elements.append(_balance_table(by_method))
+            elements.append(Spacer(1, 20))
+
+            # Summary Table
+            elements.append(Paragraph("DETALLE DE GASTOS", heading_style))
+            elements.append(Spacer(1, 12))
 
             # Table data
             table_data = [['Fecha', 'Proveedor', 'Descripción', 'Items', 'Monto', 'Pagado por', 'Empresa']]

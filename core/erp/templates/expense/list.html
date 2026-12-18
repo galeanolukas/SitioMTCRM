@@ -84,13 +84,13 @@
     <button type="button" class="btn btn-warning btn-flat" onclick="deleteDuplicateExpenses()">
         <i class="fas fa-trash-alt"></i> Eliminar Duplicados
     </button>
-    <a href="{% url 'erp:expense_export' %}?format=pdf{% if request.GET.start_date %}&start_date={{ request.GET.start_date }}{% endif %}{% if request.GET.end_date %}&end_date={{ request.GET.end_date }}{% endif %}" class="btn btn-danger btn-flat">
+    <a href="{% url 'erp:expense_export' %}?format=pdf{% if request.GET.period %}&period={{ request.GET.period }}{% endif %}{% if request.GET.start_date %}&start_date={{ request.GET.start_date }}{% endif %}{% if request.GET.end_date %}&end_date={{ request.GET.end_date }}{% endif %}" class="btn btn-danger btn-flat">
         <i class="fas fa-file-pdf"></i> Exportar PDF
     </a>
-    <a href="{% url 'erp:expense_export' %}?format=excel{% if request.GET.start_date %}&start_date={{ request.GET.start_date }}{% endif %}{% if request.GET.end_date %}&end_date={{ request.GET.end_date }}{% endif %}" class="btn btn-success btn-flat">
+    <a href="{% url 'erp:expense_export' %}?format=excel{% if request.GET.period %}&period={{ request.GET.period }}{% endif %}{% if request.GET.start_date %}&start_date={{ request.GET.start_date }}{% endif %}{% if request.GET.end_date %}&end_date={{ request.GET.end_date }}{% endif %}" class="btn btn-success btn-flat">
         <i class="fas fa-file-excel"></i> Exportar Excel
     </a>
-    <a href="{% url 'erp:expense_export' %}?format=csv{% if request.GET.start_date %}&start_date={{ request.GET.start_date }}{% endif %}{% if request.GET.end_date %}&end_date={{ request.GET.end_date }}{% endif %}" class="btn btn-info btn-flat">
+    <a href="{% url 'erp:expense_export' %}?format=csv{% if request.GET.period %}&period={{ request.GET.period }}{% endif %}{% if request.GET.start_date %}&start_date={{ request.GET.start_date }}{% endif %}{% if request.GET.end_date %}&end_date={{ request.GET.end_date }}{% endif %}" class="btn btn-info btn-flat">
         <i class="fas fa-file-csv"></i> Exportar CSV
     </a>
     <a class="btn btn-primary btn-flat" href="{% url 'erp:expense_create' %}">
