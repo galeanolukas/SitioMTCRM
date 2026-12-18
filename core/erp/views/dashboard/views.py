@@ -1662,11 +1662,11 @@ def expense_export(request):
             doc = SimpleDocTemplate(buffer, pagesize=A4)
             elements = []
             
-            # Styles
+            # Styles — compactos para ahorrar hojas
             styles = getSampleStyleSheet()
-            title_style = styles['Heading1']
-            heading_style = styles['Heading2']
-            normal_style = styles['Normal']
+            title_style = ParagraphStyle('TitleC', parent=styles['Heading1'], fontSize=14, leading=17, spaceAfter=4)
+            heading_style = ParagraphStyle('HeadC', parent=styles['Heading2'], fontSize=10.5, leading=13, spaceBefore=8, spaceAfter=2)
+            normal_style = ParagraphStyle('NormalC', parent=styles['Normal'], fontSize=8.5, leading=11)
 
             # Estilos de celda: texto con ajuste y montos alineados a la derecha
             cell_style = ParagraphStyle(
@@ -1695,14 +1695,13 @@ def expense_export(request):
 
             # Title
             elements.append(Paragraph("REPORTE DE GASTOS", title_style))
-            elements.append(Spacer(1, 12))
-            elements.append(Paragraph(f"<b>Período:</b> {start_date} al {end_date}", normal_style))
-            elements.append(Paragraph(f"<b>Total del período:</b> {fmt_money_ar(total_amount)} ({total_count} gastos)", normal_style))
-            elements.append(Spacer(1, 20))
+            elements.append(Paragraph(
+                f"<b>Período:</b> {start_date} al {end_date} &nbsp;|&nbsp; "
+                f"<b>Total:</b> {fmt_money_ar(total_amount)} &nbsp;|&nbsp; "
+                f"<b>Gastos:</b> {total_count}", normal_style))
 
-            # Balance clasificado: por motivo + por método de pago
+            # Balance clasificado: motivo + método de pago, lado a lado
             elements.append(Paragraph("BALANCE DEL PERÍODO", heading_style))
-            elements.append(Spacer(1, 8))
 
             def _balance_table(rows):
                 data = [[Paragraph('Concepto', cell_style_head), Paragraph('Cant.', cell_style_head), Paragraph('Monto', cell_style_head_right)]]
@@ -1712,28 +1711,34 @@ def expense_export(request):
                         Paragraph(str(r['count']), money_cell_style),
                         Paragraph(fmt_money_ar(r['total']), money_cell_style),
                     ])
-                t = Table(data, colWidths=[1.9*inch, 0.4*inch, 0.9*inch])
+                t = Table(data, colWidths=[1.5*inch, 0.35*inch, 0.95*inch])
                 t.setStyle(TableStyle([
                     ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
                     ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
                     ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
                     ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
                     ('BACKGROUND', (0, 1), (-1, -1), colors.whitesmoke),
+                    ('TOPPADDING', (0, 0), (-1, -1), 1.5),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5),
                 ]))
                 return t
 
-            elements.append(Paragraph("<b>Por motivo</b>", normal_style))
-            elements.append(Spacer(1, 4))
-            elements.append(_balance_table(by_reason))
-            elements.append(Spacer(1, 12))
-            elements.append(Paragraph("<b>Por método de pago</b>", normal_style))
-            elements.append(Spacer(1, 4))
-            elements.append(_balance_table(by_method))
-            elements.append(Spacer(1, 20))
+            wrapper = Table(
+                [[Paragraph("<b>Por motivo</b>", normal_style), Paragraph("<b>Por método de pago</b>", normal_style)],
+                 [_balance_table(by_reason), _balance_table(by_method)]],
+                colWidths=[3.0*inch, 3.0*inch])
+            wrapper.setStyle(TableStyle([
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+                ('TOPPADDING', (0, 0), (-1, -1), 1),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+            ]))
+            elements.append(wrapper)
+            elements.append(Spacer(1, 8))
 
             # Summary Table
             elements.append(Paragraph("DETALLE DE GASTOS", heading_style))
-            elements.append(Spacer(1, 12))
 
             # Table data
             table_data = [['Fecha', 'Proveedor', 'Descripción', 'Items', 'Monto', 'Pagado por', 'Empresa']]
@@ -1758,37 +1763,40 @@ def expense_export(request):
                 ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
                 ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 10),
-                ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+                ('FONTSIZE', (0, 0), (-1, 0), 9),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 1.5),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 1.5),
                 ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
-                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
                 ('ALIGN', (4, 1), (4, -1), 'RIGHT'),
                 ('FONTNAME', (4, -1), (4, -1), 'Helvetica-Bold'),
                 ('BACKGROUND', (4, -1), (4, -1), colors.lightgrey),
             ]))
-            
+
             elements.append(table)
-            elements.append(Spacer(1, 20))
+            elements.append(Spacer(1, 10))
             
             # Statistics
             elements.append(Paragraph("RESUMEN ESTADÍSTICO", heading_style))
-            elements.append(Spacer(1, 12))
-            
+
             stats_data = [
                 ['Total de Gastos', fmt_money_ar(total_amount)],
                 ['Cantidad de Registros', str(total_count)],
                 ['Promedio por Gasto', fmt_money_ar(total_amount / total_count if total_count > 0 else 0)]
             ]
-            
-            stats_table = Table(stats_data)
+
+            stats_table = Table(stats_data, colWidths=[2.2*inch, 1.4*inch])
             stats_table.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, -1), colors.lightgrey),
                 ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
                 ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
                 ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
                 ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-                ('FONTSIZE', (0, 0), (-1, -1), 10),
-                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('FONTSIZE', (0, 0), (-1, -1), 8.5),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ('TOPPADDING', (0, 0), (-1, -1), 1.5),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5),
                 ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
             ]))
             
