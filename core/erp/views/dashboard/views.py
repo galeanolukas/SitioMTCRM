@@ -760,6 +760,9 @@ class ExpenseListView(LoginRequiredMixin, ValidatePermissionRequiredMixin, ListV
                 end_of_month = today.replace(day=last_day)
                 start_date = start_of_month.strftime('%Y-%m-%d')
                 end_date = end_of_month.strftime('%Y-%m-%d')
+            elif period == 'year':
+                start_date = today.replace(month=1, day=1).strftime('%Y-%m-%d')
+                end_date = today.replace(month=12, day=31).strftime('%Y-%m-%d')
         
         # Apply date range filters
         if start_date:
@@ -785,6 +788,35 @@ class ExpenseListView(LoginRequiredMixin, ValidatePermissionRequiredMixin, ListV
         ctx['entity'] = 'Gastos/Compras'
         ctx['list_url'] = reverse_lazy('erp:expense_list')
         ctx['create_url'] = reverse_lazy('erp:expense_create')
+
+        # Balance del período filtrado: totales por motivo y por método de pago
+        from core.erp.models import EXPENSE_RECURRING_REASONS, EXPENSE_PAYMENT_METHOD_CHOICES
+        from django.db.models import Sum, Count
+
+        qs = self.get_queryset()
+        ctx['balance_total'] = qs.aggregate(t=Sum('amount'))['t'] or 0
+        ctx['balance_count'] = qs.count()
+
+        reason_labels = dict(EXPENSE_RECURRING_REASONS)
+        by_reason = (qs.values('recurring_reason')
+                       .annotate(total=Sum('amount'), n=Count('id'))
+                       .order_by('-total'))
+        ctx['balance_by_reason'] = [{
+            'label': reason_labels.get(r['recurring_reason'], r['recurring_reason'] or 'Sin clasificar'),
+            'total': r['total'],
+            'count': r['n'],
+        } for r in by_reason]
+
+        method_labels = dict(EXPENSE_PAYMENT_METHOD_CHOICES)
+        by_method = (qs.values('payment_method')
+                       .annotate(total=Sum('amount'), n=Count('id'))
+                       .order_by('-total'))
+        ctx['balance_by_method'] = [{
+            'label': method_labels.get(m['payment_method'], m['payment_method'] or 'Otro'),
+            'total': m['total'],
+            'count': m['n'],
+        } for m in by_method]
+
         return ctx
 
 

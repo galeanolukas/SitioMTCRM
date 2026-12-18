@@ -39,6 +39,45 @@
         </form>
     </div>
 </div>
+
+<!-- Balance del período filtrado -->
+<div class="card mb-3">
+    <div class="card-body py-2">
+        <div class="row">
+            <div class="col-md-4 d-flex flex-column justify-content-center border-right">
+                <small class="text-muted"><i class="fas fa-balance-scale"></i> Balance del período</small>
+                <h3 class="mb-0 text-danger"><strong>{{ balance_total|currency }}</strong></h3>
+                <small class="text-muted">{{ balance_count }} gasto{{ balance_count|pluralize:"s" }} en el rango</small>
+            </div>
+            <div class="col-md-4">
+                <small class="text-muted d-block mb-1"><strong>Por motivo</strong></small>
+                <table class="table table-sm table-borderless mb-0" style="font-size: 0.85rem;">
+                    {% for r in balance_by_reason %}
+                    <tr>
+                        <td class="py-0">{{ r.label }} <span class="text-muted">({{ r.count }})</span></td>
+                        <td class="py-0 text-right"><strong>{{ r.total|currency }}</strong></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td class="py-0 text-muted">Sin gastos en el rango</td></tr>
+                    {% endfor %}
+                </table>
+            </div>
+            <div class="col-md-4">
+                <small class="text-muted d-block mb-1"><strong>Por método de pago</strong></small>
+                <table class="table table-sm table-borderless mb-0" style="font-size: 0.85rem;">
+                    {% for m in balance_by_method %}
+                    <tr>
+                        <td class="py-0">{{ m.label }} <span class="text-muted">({{ m.count }})</span></td>
+                        <td class="py-0 text-right"><strong>{{ m.total|currency }}</strong></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td class="py-0 text-muted">Sin gastos en el rango</td></tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block buttons_list %}
