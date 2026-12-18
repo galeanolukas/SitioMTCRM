@@ -4,7 +4,7 @@ from django.urls import reverse_lazy
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, get_object_or_404
 from django import forms
-from core.erp.models import Sale, Product, DetSale, Company, Client, QuickOrder, Category, CashRegister, EmployeeAccountSale, DetEmployeeAccount, SaleVatBreakdown, CardInstallmentPlan, EmployeeAccountPayment, ActivityLog
+from core.erp.models import Sale, Product, DetSale, Company, Client, QuickOrder, Category, CashRegister, EmployeeAccountSale, DetEmployeeAccount, SaleVatBreakdown, CardInstallmentPlan, EmployeeAccountPayment, EmployeeAccountPriceUpdate, ActivityLog
 from core.erp.choices import payment_method_choices
 from core.erp.services.stock_service import adjust_stock, log_stock_movement
 from core.erp.utils.pdf_utils import fmt_money_ar
@@ -2458,6 +2458,16 @@ class EmployeeAccountListView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                         'created_at': timezone.localtime(p.created_at).strftime('%d/%m/%Y %H:%M'),
                     })
 
+                price_updates = []
+                for u in account.price_updates.all()[:20]:
+                    price_updates.append({
+                        'total_before': float(u.total_before),
+                        'total_after': float(u.total_after),
+                        'details': u.details or [],
+                        'created_by': str(u.created_by),
+                        'created_at': timezone.localtime(u.created_at).strftime('%d/%m/%Y %H:%M'),
+                    })
+
                 return JsonResponse({
                     'success': True,
                     'account': {
@@ -2474,8 +2484,10 @@ class EmployeeAccountListView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                         'related_sale_id': account.related_sale_id,
                         'paid_sum': float(account.amount_paid()),
                         'balance': float(account.balance()),
+                        'last_price_update': timezone.localtime(account.last_price_update).strftime('%d/%m/%Y %H:%M') if account.last_price_update else None,
                     },
                     'payments': payments,
+                    'price_updates': price_updates,
                     'details': details
                 })
             
@@ -2800,7 +2812,92 @@ class EmployeeAccountListView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                     account.delete()
                 
                 return JsonResponse({'success': True, 'message': 'Cuenta eliminada correctamente'})
-            
+
+            elif action == 'update_pending_prices':
+                # Recalcula los importes de cuentas corrientes pendientes al
+                # precio actual (pvp_final) de cada producto. Respeta abonos:
+                # el saldo queda como nuevo_total - pagado.
+                if not request.user.has_perm('erp.manage_employee_accounts'):
+                    return JsonResponse({'error': 'No tiene permisos para realizar esta acción'}, status=403)
+
+                active_cid = get_active_company_id(request)
+                account_id = request.POST.get('account_id')
+                accounts_qs = EmployeeAccountSale.objects.filter(is_paid=False, is_cancelled=False)
+                if active_cid:
+                    accounts_qs = accounts_qs.filter(company_id=active_cid)
+                if account_id:
+                    accounts_qs = accounts_qs.filter(id=account_id)
+
+                updated = []
+                unchanged = 0
+                total_delta = Decimal('0')
+                with transaction.atomic():
+                    for account in accounts_qs.prefetch_related('detemployeeaccount_set__prod'):
+                        old_total = account.total or Decimal('0')
+                        new_subtotal = Decimal('0')
+                        lines_changed = []
+
+                        for det in account.detemployeeaccount_set.all():
+                            prod = det.prod
+                            new_price = Decimal(str(prod.pvp_final or 0))
+                            old_price = det.price or Decimal('0')
+                            new_det_subtotal = (det.cant * new_price).quantize(Decimal('0.01'))
+
+                            if new_price != old_price:
+                                lines_changed.append({
+                                    'prod_id': prod.id,
+                                    'product': prod.name,
+                                    'cant': format(det.cant, '.3f'),
+                                    'price_before': format(old_price, '.2f'),
+                                    'price_after': format(new_price, '.2f'),
+                                })
+                                det.price = new_price
+                                det.subtotal = new_det_subtotal
+                                det.save()  # recalcula iva_amount (informativo)
+
+                            new_subtotal += new_det_subtotal
+
+                        if not lines_changed:
+                            unchanged += 1
+                            continue
+
+                        # El precio de línea ya es el final cobrado: total = subtotal
+                        # + el IVA a nivel cuenta (0 en la práctica). No se suma el
+                        # iva_amount de línea, es un desglose informativo.
+                        account.subtotal = new_subtotal
+                        account.total = new_subtotal + (account.iva or Decimal('0'))
+                        account.last_price_update = timezone.now()
+                        account.save()
+
+                        EmployeeAccountPriceUpdate.objects.create(
+                            account=account,
+                            company=account.company,
+                            total_before=old_total,
+                            total_after=account.total,
+                            details=lines_changed,
+                            created_by=request.user,
+                        )
+                        delta = account.total - old_total
+                        total_delta += delta
+                        updated.append({
+                            'id': account.id,
+                            'holder': account.account_holder_name(),
+                            'total_before': float(old_total),
+                            'total_after': float(account.total),
+                            'balance': float(account.balance()),
+                            'lines': len(lines_changed),
+                        })
+
+                msg = (f'{len(updated)} cuenta(s) actualizadas a precios actuales '
+                       f'(diferencia total: ${total_delta:+,.2f}). {unchanged} sin cambios.')
+                return JsonResponse({
+                    'success': True,
+                    'message': msg,
+                    'updated': updated,
+                    'unchanged': unchanged,
+                    'total_delta': float(total_delta),
+                })
+
             else:
                 return JsonResponse({'error': 'Acción no soportada'}, status=400)
                 

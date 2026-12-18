@@ -245,7 +245,12 @@
           <h5 class="mb-0">
             <i class="fas fa-list me-2"></i>Registros de Cuenta Corriente
           </h5>
-          <span class="badge bg-secondary">{{ page_obj.paginator.count }} registros</span>
+          <div>
+            <button type="button" class="btn btn-warning btn-sm me-2 no-print" onclick="updatePendingPrices()" title="Recalcular todas las cuentas impagas al precio actual de los productos">
+              <i class="fas fa-sync-alt"></i> Actualizar precios
+            </button>
+            <span class="badge bg-secondary">{{ page_obj.paginator.count }} registros</span>
+          </div>
         </div>
         <div class="card-body">
           {% if object_list %}
@@ -274,12 +279,12 @@
                       </td>
                       <td>{{ account.date_joined|date:"d/m/Y H:i" }}</td>
                       <td>
-                        <small>{{ account.det.count }} productos:</small><br>
-                        {% for detail in account.det.all|slice:":2" %}
+                        <small>{{ account.detemployeeaccount_set.count }} productos:</small><br>
+                        {% for detail in account.detemployeeaccount_set.all|slice:":2" %}
                           <span class="badge bg-light text-dark me-1">{{ detail.prod.name }} x{{ detail.cant }}</span>
                         {% endfor %}
-                        {% if account.det.count > 2 %}
-                          <span class="text-muted">...+{{ account.det.count|add:"-2" }}</span>
+                        {% if account.detemployeeaccount_set.count > 2 %}
+                          <span class="text-muted">...+{{ account.detemployeeaccount_set.count|add:"-2" }}</span>
                         {% endif %}
                       </td>
                       <td class="text-end">{{ account.subtotal|currency }}</td>
@@ -300,6 +305,9 @@
                         {% if account.is_paid and account.paid_date %}
                           <br><small class="text-muted">{{ account.paid_date|date:"d/m/Y" }}</small>
                         {% endif %}
+                        {% if account.last_price_update %}
+                          <br><small class="text-info" title="Última actualización de precios"><i class="fas fa-sync-alt"></i> {{ account.last_price_update|date:"d/m/Y H:i" }}</small>
+                        {% endif %}
                       </td>
                       <td class="text-center no-print">
                         <div class="btn-group btn-group-sm" role="group">
@@ -307,6 +315,9 @@
                             <i class="fas fa-eye"></i>
                           </button>
                           {% if not account.is_paid and not account.is_cancelled %}
+                            <button type="button" class="btn btn-outline-warning" onclick="updatePendingPrices({{ account.id }})" title="Actualizar al precio actual de los productos">
+                              <i class="fas fa-sync-alt"></i>
+                            </button>
                             <button type="button" class="btn btn-outline-primary" onclick="openPartialPayment({{ account.id }}, {{ account.total }}, {{ account.paid_sum|default:0 }})" title="Registrar abono (pago parcial)">
                               <i class="fas fa-coins"></i>
                             </button>
@@ -694,7 +705,36 @@ function showDetails(accountId) {
           </table>
         </div>
       `;
-      
+
+      // Historial de actualizaciones de precios
+      if (data.price_updates && data.price_updates.length > 0) {
+        detailsHtml += `
+          <h6 class="mt-4 mb-3">Actualizaciones de precios</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-striped">
+              <thead>
+                <tr><th>Fecha</th><th>Total antes</th><th>Total nuevo</th><th>Detalle</th><th>Realizó</th></tr>
+              </thead>
+              <tbody>
+        `;
+        data.price_updates.forEach(u => {
+          let lines = '';
+          (u.details || []).forEach(l => {
+            lines += `<div><small>${l.product} ×${parseFloat(l.cant)}: $${parseFloat(l.price_before).toLocaleString('es-AR', {minimumFractionDigits: 2})} → <strong>$${parseFloat(l.price_after).toLocaleString('es-AR', {minimumFractionDigits: 2})}</strong></small></div>`;
+          });
+          detailsHtml += `
+            <tr>
+              <td>${u.created_at}</td>
+              <td class="text-end">$${u.total_before.toLocaleString('es-AR', {minimumFractionDigits: 2})}</td>
+              <td class="text-end"><strong>$${u.total_after.toLocaleString('es-AR', {minimumFractionDigits: 2})}</strong></td>
+              <td>${lines}</td>
+              <td>${u.created_by}</td>
+            </tr>
+          `;
+        });
+        detailsHtml += `</tbody></table></div>`;
+      }
+
       document.getElementById('detailsContent').innerHTML = detailsHtml;
     } else {
       document.getElementById('detailsContent').innerHTML = `
@@ -785,6 +825,43 @@ function markAsUnpaid(accountId) {
   .then(response => response.json())
   .then(data => {
     if (data.success) {
+      location.reload();
+    } else {
+      alert('Error: ' + data.error);
+    }
+  })
+  .catch(error => {
+    alert('Error de conexión: ' + error);
+  });
+}
+
+function updatePendingPrices(accountId) {
+  const scope = accountId
+    ? 'esta cuenta corriente'
+    : 'TODAS las cuentas corrientes impagas';
+  if (!confirm(`Se recalcularán los importes de ${scope} al precio actual de cada producto.\n` +
+    'Los abonos registrados se respetan (el saldo pasa a ser nuevo total menos lo abonado).\n\n' +
+    '¿Continuar?')) return;
+
+  let body = 'action=update_pending_prices';
+  if (accountId) body += '&account_id=' + accountId;
+
+  fetch('', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'X-CSRFToken': getCookie('csrftoken')
+    },
+    body: body
+  })
+  .then(response => response.json())
+  .then(data => {
+    if (data.success) {
+      let msg = data.message + '\n';
+      (data.updated || []).forEach(u => {
+        msg += `\n• ${u.holder}: $${u.total_before.toLocaleString('es-AR', {minimumFractionDigits: 2})} → $${u.total_after.toLocaleString('es-AR', {minimumFractionDigits: 2})} (saldo $${u.balance.toLocaleString('es-AR', {minimumFractionDigits: 2})})`;
+      });
+      alert(msg);
       location.reload();
     } else {
       alert('Error: ' + data.error);

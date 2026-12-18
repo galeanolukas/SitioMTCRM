@@ -2506,6 +2506,7 @@ class EmployeeAccountSale(models.Model):
     synced_to_server = models.BooleanField(default=False, verbose_name='Sincronizado con servidor')
     local_uuid = models.CharField(max_length=64, blank=True, null=True, db_index=True, verbose_name='UUID local', help_text='UUID para sincronización (índice para búsquedas rápidas)')
     payment_details = models.JSONField(default=dict, blank=True, verbose_name='Detalles de pago combinado')
+    last_price_update = models.DateTimeField(null=True, blank=True, verbose_name='Última actualización de precios')
 
     def account_holder_name(self):
         if self.client:
@@ -2678,6 +2679,32 @@ class EmployeeAccountPayment(models.Model):
         verbose_name = 'Pago parcial de cuenta corriente'
         verbose_name_plural = 'Pagos parciales de cuenta corriente'
         ordering = ['created_at']
+
+
+class EmployeeAccountPriceUpdate(models.Model):
+    """Registro de actualización de precios de una cuenta corriente pendiente.
+
+    Cada vez que se recalculan los importes de un fiado al precio actual de
+    los productos queda asentada la fecha, el usuario, el total anterior y
+    el nuevo, más el detalle por línea (precio viejo -> nuevo).
+    """
+    account = models.ForeignKey(EmployeeAccountSale, on_delete=models.CASCADE,
+                                related_name='price_updates', verbose_name='Cuenta corriente')
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, verbose_name='Empresa', null=True, blank=True)
+    total_before = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Total anterior')
+    total_after = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Total nuevo')
+    details = models.JSONField(default=list, blank=True, verbose_name='Detalle por línea')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   verbose_name='Realizado por')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Fecha de actualización')
+
+    def __str__(self):
+        return f'Actualización #{self.id} - {self.account}'
+
+    class Meta:
+        verbose_name = 'Actualización de precios de cuenta corriente'
+        verbose_name_plural = 'Actualizaciones de precios de cuentas corrientes'
+        ordering = ['-created_at']
 
 
 class RemitoEntrada(models.Model):
