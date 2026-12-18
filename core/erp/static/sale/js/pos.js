@@ -540,13 +540,17 @@
     selectedIndex = idx;
     window.openPriceListModalForItem(idx);
   });
-  $tbody.on('click', 'tr', function () {
-    selectedIndex = $(this).data('idx'); render();
+  $tbody.on('click', 'tr', function (e) {
+    // Clic en input/botón de la fila: no re-renderizar (destruiría el foco)
+    if ($(e.target).is('input, button, a, select, i')) return;
+    const idx = $(this).data('idx');
+    if (idx === selectedIndex) return;
+    selectedIndex = idx; render();
   });
 
   // Atajos de teclado
   $(document).on('keydown', function (e) {
-    if (e.key === 'Delete' && selectedIndex >= 0) {
+    if (e.key === 'Delete' && selectedIndex >= 0 && !$(e.target).is('input, textarea, select')) {
       items.splice(selectedIndex, 1); selectedIndex = -1; recalc();
     }
     if (e.key === 'F2') {
