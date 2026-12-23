@@ -2039,9 +2039,13 @@
     $('#secondPaymentMethod').val('cash');
     $('#secondPaymentMethod option').prop('disabled', false).show();
     $('#secondPaymentAmount').val('');
-    $('#combinedCardCredit').prop('checked', true);
-    $('#combinedCardPlan').val('').prop('disabled', false);
-    $('#combinedPlanInfo').empty();
+    ['1', '2'].forEach(suffix => {
+      $('#combinedCardCredit' + suffix).prop('checked', true);
+      $('#combinedCardPlan' + suffix).val('').prop('disabled', false);
+      $('#combinedPlanInfo' + suffix).empty();
+    });
+    $('#cardOptsFirst, #cardOptsSecond').hide();
+    $('#combinedPlanTotal').empty();
     $('#combinedCardOptions').hide();
     
     // Calcular totales según el tipo de comprobante seleccionado
@@ -2137,12 +2141,15 @@
     $('#firstPaymentSummary').text(`${getPaymentMethodName(firstMethod)}: ${fmt(firstAmount)} (${invoiceType})`);
     
     // Deshabilitar y ocultar el método ya elegido en el segundo select
+    // (tarjeta puede repetirse: débito + crédito en la misma venta)
     $('#secondPaymentMethod option').prop('disabled', false).show();
-    $('#secondPaymentMethod option[value="' + firstMethod + '"]').prop('disabled', true).hide();
-    // Si el valor actual es el deshabilitado, cambiar al primero disponible
-    if ($('#secondPaymentMethod').val() === firstMethod) {
-      const firstAvailable = $('#secondPaymentMethod option:not(:disabled)').first().val();
-      $('#secondPaymentMethod').val(firstAvailable);
+    if (firstMethod !== 'card') {
+      $('#secondPaymentMethod option[value="' + firstMethod + '"]').prop('disabled', true).hide();
+      // Si el valor actual es el deshabilitado, cambiar al primero disponible
+      if ($('#secondPaymentMethod').val() === firstMethod) {
+        const firstAvailable = $('#secondPaymentMethod option:not(:disabled)').first().val();
+        $('#secondPaymentMethod').val(firstAvailable);
+      }
     }
     
     // Establecer el segundo pago con el restante
@@ -2184,51 +2191,60 @@
     }
   });
 
-  // Mostrar opciones de tarjeta/plan cuando algun metodo es tarjeta
+  // Mostrar opciones de tarjeta/plan por cada parte que sea tarjeta
   function updateCombinedCardOptions() {
-    const hasCard = $('#firstPaymentMethod').val() === 'card' || $('#secondPaymentMethod').val() === 'card';
-    $('#combinedCardOptions').toggle(hasCard);
+    const firstIsCard = $('#firstPaymentMethod').val() === 'card';
+    const secondIsCard = $('#secondPaymentMethod').val() === 'card';
+    $('#combinedCardOptions').toggle(firstIsCard || secondIsCard);
+    $('#cardOptsFirst').toggle(firstIsCard);
+    $('#cardOptsSecond').toggle(secondIsCard);
   }
   $(document).on('change', '#firstPaymentMethod, #secondPaymentMethod', function() {
     updateCombinedCardOptions();
     updateCombinedPlanPreview();
   });
 
-  // Débito: sin plan ni recargo. Crédito: plan habilitado
-  $(document).on('change', 'input[name="combinedCardType"]', function() {
-    const isDebit = $(this).val() === 'debit';
-    if (isDebit) {
-      $('#combinedCardPlan').val('').prop('disabled', true);
+  // Débito: sin plan ni recargo. Crédito: plan habilitado (por cada parte tarjeta)
+  $(document).on('change', 'input[name="combinedCardType1"], input[name="combinedCardType2"]', function() {
+    const $plan = $('#combinedCardPlan' + this.name.slice(-1));
+    if ($(this).val() === 'debit') {
+      $plan.val('').prop('disabled', true);
     } else {
-      $('#combinedCardPlan').prop('disabled', false);
+      $plan.prop('disabled', false);
     }
     updateCombinedPlanPreview();
   });
 
-  // Vista previa del monto a cobrar en tarjeta con interés (funciona tarjeta 1ra o 2da)
+  // Vista previa del monto a cobrar en tarjeta con interés (por cada parte tarjeta)
   function updateCombinedPlanPreview() {
-    const opt = $('#combinedCardPlan').find(':selected');
-    const mult = parseFloat(opt.data('multiplier'));
-    const cardType = $('input[name="combinedCardType"]:checked').val() || 'credit';
     const total = parseFormattedAmount($('#combinedTotalAmount').text());
-    const firstAmount = parseFloat($('#firstPaymentAmount').val()) || 0;
-    const secondAmount = parseFloat($('#secondPaymentAmount').val()) || 0;
-    const cardPart = ($('#firstPaymentMethod').val() === 'card' ? firstAmount : 0)
-                   + ($('#secondPaymentMethod').val() === 'card' ? secondAmount : 0);
-    if (!mult || mult <= 1 || cardPart <= 0 || cardType !== 'credit') {
-      $('#combinedPlanInfo').empty();
-      return;
-    }
-    const surcharge = Math.round(cardPart * (mult - 1) * 100) / 100;
-    const cardFinal = Math.round(cardPart * mult * 100) / 100;
-    $('#combinedPlanInfo').html(
-      '<div class="alert alert-warning p-2 mb-0">' +
-      'A cobrar en tarjeta: <strong class="fs-5 text-dark">' + fmt(cardFinal) + '</strong><br>' +
-      '<span class="text-muted">(restante ' + fmt(cardPart) + ' + interés ' + fmt(surcharge) + ')</span><br>' +
-      'Nuevo total venta: <strong class="text-dark">' + fmt(total + surcharge) + '</strong></div>'
-    );
+    let totalSurcharge = 0;
+    [
+      { suffix: '1', method: $('#firstPaymentMethod').val(), amount: parseFloat($('#firstPaymentAmount').val()) || 0 },
+      { suffix: '2', method: $('#secondPaymentMethod').val(), amount: parseFloat($('#secondPaymentAmount').val()) || 0 }
+    ].forEach(part => {
+      const $info = $('#combinedPlanInfo' + part.suffix);
+      const opt = $('#combinedCardPlan' + part.suffix).find(':selected');
+      const mult = parseFloat(opt.data('multiplier'));
+      const cardType = $('input[name="combinedCardType' + part.suffix + '"]:checked').val() || 'credit';
+      if (part.method !== 'card' || cardType !== 'credit' || !mult || mult <= 1 || part.amount <= 0) {
+        $info.empty();
+        return;
+      }
+      const surcharge = Math.round(part.amount * (mult - 1) * 100) / 100;
+      const cardFinal = Math.round(part.amount * mult * 100) / 100;
+      totalSurcharge += surcharge;
+      $info.html(
+        '<div class="alert alert-warning p-2 mb-0">' +
+        'A cobrar en esta tarjeta: <strong class="text-dark">' + fmt(cardFinal) + '</strong>' +
+        ' <span class="text-muted">(' + fmt(part.amount) + ' + interés ' + fmt(surcharge) + ')</span></div>'
+      );
+    });
+    $('#combinedPlanTotal').html(totalSurcharge > 0
+      ? '<div class="alert alert-warning p-2 mb-0">Nuevo total venta: <strong class="fs-5 text-dark">' + fmt(total + totalSurcharge) + '</strong></div>'
+      : '');
   }
-  $(document).on('change', '#combinedCardPlan', updateCombinedPlanPreview);
+  $(document).on('change', '#combinedCardPlan1, #combinedCardPlan2', updateCombinedPlanPreview);
   $(document).on('input change', '#firstPaymentAmount, #secondPaymentAmount', updateCombinedPlanPreview);
 
   // Confirmar pagos combinados
@@ -2246,18 +2262,22 @@
       return;
     }
     
-    // Si alguna forma de pago es tarjeta de crédito, el plan es obligatorio
-    const hasCardPayment = firstMethod === 'card' || secondMethod === 'card';
-    const combinedCardType = $('input[name="combinedCardType"]:checked').val() || 'credit';
-    if (hasCardPayment && combinedCardType === 'credit' && !$('#combinedCardPlan').val()) {
-      showToast('warning', 'Hay pago con tarjeta de crédito: seleccione el plan de cuotas');
-      $('#combinedCardPlan').focus();
-      return;
+    // Plan obligatorio en cada parte que sea tarjeta de crédito
+    const partCardType = {};
+    const cardParts = [[firstMethod, '1', 'primer'], [secondMethod, '2', 'segundo']];
+    for (const [method, suffix, label] of cardParts) {
+      if (method !== 'card') continue;
+      const cardType = $('input[name="combinedCardType' + suffix + '"]:checked').val() || 'credit';
+      partCardType[suffix] = cardType;
+      if (cardType === 'credit' && !$('#combinedCardPlan' + suffix).val()) {
+        showToast('warning', `El ${label} pago es tarjeta de crédito: seleccione el plan de cuotas`);
+        $('#combinedCardPlan' + suffix).focus();
+        return;
+      }
     }
-    
+
     // Construir payload de pagos combinados
     const calc = buildPayload(wantsInvoice); // Usar IVA si es factura
-    const paymentDescription = `${getPaymentMethodName(firstMethod)} + ${getPaymentMethodName(secondMethod)}`;
     
     // Generar token único para esta venta combinada
     const saleToken = 'combined_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
@@ -2267,31 +2287,32 @@
     const subtotal = calc.subtotal_neto;
     const iva = calc.iva_total;
     
-    // Plan de cuotas sobre la porcion tarjeta (el cliente paga el recargo)
+    // Plan de cuotas sobre cada porcion tarjeta de crédito (el cliente paga el recargo)
     let cardSurcharge = 0;
     const combinedPayments = [
       { method: firstMethod, amount: firstAmount },
       { method: secondMethod, amount: secondAmount }
     ];
-    const planOpt = $('#combinedCardPlan').find(':selected');
-    if (planOpt.val() && combinedCardType === 'credit' && (firstMethod === 'card' || secondMethod === 'card')) {
+    combinedPayments.forEach((p, idx) => {
+      if (p.method !== 'card') return;
+      const suffix = String(idx + 1);
+      const cardType = partCardType[suffix] || 'credit';
+      p.card_type = cardType;
+      const planOpt = $('#combinedCardPlan' + suffix).find(':selected');
       const multiplier = parseFloat(planOpt.data('multiplier'));
-      const installments = parseFloat(planOpt.data('installments'));
-      if (multiplier > 1) {
-        const cardType = $('input[name="combinedCardType"]:checked').val() || 'credit';
-        combinedPayments.forEach(p => {
-          if (p.method === 'card') {
-            p.card_plan_id = parseInt(planOpt.val());
-            p.card_type = cardType;
-            p.installments = installments;
-            p.multiplier = multiplier;
-            p.surcharge = Math.round(p.amount * (multiplier - 1) * 100) / 100;
-            p.amount_final = Math.round(p.amount * multiplier * 100) / 100;
-            cardSurcharge += p.surcharge;
-          }
-        });
+      if (cardType === 'credit' && planOpt.val() && multiplier > 1) {
+        p.card_plan_id = parseInt(planOpt.val());
+        p.installments = parseFloat(planOpt.data('installments'));
+        p.multiplier = multiplier;
+        p.surcharge = Math.round(p.amount * (multiplier - 1) * 100) / 100;
+        p.amount_final = Math.round(p.amount * multiplier * 100) / 100;
+        cardSurcharge += p.surcharge;
       }
-    }
+    });
+    const describePart = p => p.method === 'card'
+      ? `Tarjeta ${p.card_type === 'debit' ? 'Débito' : 'Crédito'}`
+      : getPaymentMethodName(p.method);
+    const paymentDescription = `${describePart(combinedPayments[0])} + ${describePart(combinedPayments[1])}`;
 
     const payload = {
       items: items,

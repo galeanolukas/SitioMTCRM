@@ -661,22 +661,43 @@
         </div>
 
         <div id="combinedCardOptions" class="mb-3" style="display: none;">
-          <label class="form-label">Tarjeta</label>
-          <div class="btn-group w-100 mb-2" role="group">
-            <input type="radio" class="btn-check" name="combinedCardType" id="combinedCardDebit" value="debit" autocomplete="off">
-            <label class="btn btn-outline-primary" for="combinedCardDebit">Débito</label>
-            <input type="radio" class="btn-check" name="combinedCardType" id="combinedCardCredit" value="credit" autocomplete="off" checked>
-            <label class="btn btn-outline-primary" for="combinedCardCredit">Crédito</label>
+          <div id="cardOptsFirst" style="display: none;">
+            <label class="form-label">Tarjeta (primer pago)</label>
+            <div class="btn-group w-100 mb-2" role="group">
+              <input type="radio" class="btn-check" name="combinedCardType1" id="combinedCardDebit1" value="debit" autocomplete="off">
+              <label class="btn btn-outline-primary" for="combinedCardDebit1">Débito</label>
+              <input type="radio" class="btn-check" name="combinedCardType1" id="combinedCardCredit1" value="credit" autocomplete="off" checked>
+              <label class="btn btn-outline-primary" for="combinedCardCredit1">Crédito</label>
+            </div>
+            <select id="combinedCardPlan1" class="form-select">
+              <option value="">Sin plan (débito/contado)</option>
+              {% for plan in card_plans %}
+              <option value="{{ plan.id }}" data-installments="{{ plan.installments }}" data-multiplier="{{ plan.multiplier|stringformat:'s' }}">
+                {{ plan.name }} - {{ plan.installments }} cuotas ({{ plan.multiplier|floatformat:4 }}x)
+              </option>
+              {% endfor %}
+            </select>
+            <div id="combinedPlanInfo1" class="mt-2"></div>
           </div>
-          <select id="combinedCardPlan" class="form-select">
-            <option value="">Sin plan (débito/contado)</option>
-            {% for plan in card_plans %}
-            <option value="{{ plan.id }}" data-installments="{{ plan.installments }}" data-multiplier="{{ plan.multiplier|stringformat:'s' }}">
-              {{ plan.name }} - {{ plan.installments }} cuotas ({{ plan.multiplier|floatformat:4 }}x)
-            </option>
-            {% endfor %}
-          </select>
-          <div id="combinedPlanInfo" class="mt-2"></div>
+          <div id="cardOptsSecond" style="display: none;">
+            <label class="form-label">Tarjeta (segundo pago)</label>
+            <div class="btn-group w-100 mb-2" role="group">
+              <input type="radio" class="btn-check" name="combinedCardType2" id="combinedCardDebit2" value="debit" autocomplete="off">
+              <label class="btn btn-outline-primary" for="combinedCardDebit2">Débito</label>
+              <input type="radio" class="btn-check" name="combinedCardType2" id="combinedCardCredit2" value="credit" autocomplete="off" checked>
+              <label class="btn btn-outline-primary" for="combinedCardCredit2">Crédito</label>
+            </div>
+            <select id="combinedCardPlan2" class="form-select">
+              <option value="">Sin plan (débito/contado)</option>
+              {% for plan in card_plans %}
+              <option value="{{ plan.id }}" data-installments="{{ plan.installments }}" data-multiplier="{{ plan.multiplier|stringformat:'s' }}">
+                {{ plan.name }} - {{ plan.installments }} cuotas ({{ plan.multiplier|floatformat:4 }}x)
+              </option>
+              {% endfor %}
+            </select>
+            <div id="combinedPlanInfo2" class="mt-2"></div>
+          </div>
+          <div id="combinedPlanTotal" class="mt-2"></div>
         </div>
         
         <script>
@@ -1320,5 +1341,5 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 </script>
-<script src="{% static 'sale/js/pos.js' %}?v=20261218"></script>
+<script src="{% static 'sale/js/pos.js' %}?v=20261223"></script>
 {% endblock %}
