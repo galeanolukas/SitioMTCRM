@@ -1,0 +1,141 @@
+{% extends 'base/layout.html' %}
+{% load currency_filters %}
+
+{% block content %}
+<div class="card card-primary">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-handshake"></i> {{ title }}</h3>
+  </div>
+  <div class="card-body">
+
+    <div class="row mb-3">
+      <div class="col-md-3 col-sm-6">
+        <div class="small-box bg-info">
+          <div class="inner">
+            <h4>{{ total_local|currency }}</h4>
+            <p>Mercadería de dueños en el local</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <div class="small-box bg-warning">
+          <div class="inner">
+            <h4>{{ total_vendido|currency }}</h4>
+            <p>Vendido — se debe a dueños</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <div class="small-box bg-success">
+          <div class="inner">
+            <h4>{{ total_pays|currency }}</h4>
+            <p>Pagado (egresos CONSIGNACION)</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <div class="small-box bg-danger">
+          <div class="inner">
+            <h4>{{ total_neto|currency }}</h4>
+            <p>Deuda neta pendiente</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-outline card-secondary">
+      <div class="card-header">
+        <h3 class="card-title">Balance por dueño</h3>
+      </div>
+      <div class="card-body table-responsive p-0">
+        <table class="table table-sm table-striped">
+          <thead>
+            <tr>
+              <th>Dueño</th>
+              <th class="text-end">Mercadería en el local</th>
+              <th class="text-end">Vendido (debe)</th>
+              <th class="text-end">Pagado asignado</th>
+              <th class="text-end">Deuda neta</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr>
+              <td><strong>{{ r.owner }}</strong></td>
+              <td class="text-end">{{ r.en_local|currency }}</td>
+              <td class="text-end">{{ r.vendido|currency }}</td>
+              <td class="text-end">{{ r.pagado|currency }}</td>
+              <td class="text-end"><strong>{{ r.neto|currency }}</strong></td>
+            </tr>
+            {% if r.items_local or r.items_vendidos %}
+            <tr>
+              <td colspan="5" class="p-0">
+                <table class="table table-sm mb-0">
+                  <tbody>
+                    {% for it in r.items_local %}
+                    <tr class="text-muted">
+                      <td class="ps-4">↳ en local: {{ it.name }} ({{ it.stock }} × {{ it.cost|currency }})</td>
+                      <td class="text-end">{{ it.value|currency }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% for it in r.items_vendidos %}
+                    <tr class="text-muted">
+                      <td class="ps-4">↳ vendido: {{ it.name }} ({{ it.qty }} × {{ it.cost|currency }})</td>
+                      <td class="text-end">{{ it.value|currency }}</td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+            {% endif %}
+            {% empty %}
+            <tr><td colspan="5" class="text-center text-muted">Sin productos en categoría CONSIGNACION</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card card-outline card-secondary mt-3">
+      <div class="card-header">
+        <h3 class="card-title">Pagos registrados (egresos de caja "CONSIGNACION")</h3>
+      </div>
+      <div class="card-body table-responsive p-0">
+        <table class="table table-sm table-striped">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Descripción</th>
+              <th>Dueño detectado</th>
+              <th class="text-end">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in payments %}
+            <tr>
+              <td>{{ p.fecha|date:'d/m/Y H:i' }}</td>
+              <td>{{ p.description }}</td>
+              <td>{{ p.owner }}</td>
+              <td class="text-end">{{ p.amount|currency }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="text-center text-muted">Sin egresos registrados</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pagos_sin_asignar %}
+      <div class="card-footer text-muted">
+        <i class="fas fa-info-circle"></i>
+        {{ pagos_sin_asignar|currency }} en pagos no pudo asignarse a un dueño
+        (la descripción no menciona su nombre/código). Para que el balance por
+        dueño sea exacto, incluí el nombre o teléfono del dueño en la
+        descripción del egreso.
+      </div>
+      {% endif %}
+    </div>
+
+  </div>
+</div>
+{% endblock %}

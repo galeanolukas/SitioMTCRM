@@ -234,3 +234,87 @@ Costo de la pérdida: $332.199 pagados a Avícola / $430.000 de venta potencial.
 **Recomendación de proceso** (a definir con AcroActivo): regla "nada sale del
 depósito sin ticket o fiado cargado en el momento", o un tipo de movimiento
 "salida sin cobro" para registrar retiros informales con responsable y motivo.
+
+## 15. Reconciliación 18–21/12 (reporte de Yasmin, 21/12)
+
+Yasmin reportó: milanesa NOELMA 6kg sistema 20 vs físico 19; pata muslo
+15kg sistema 14 vs cámara 11; **sobrante de $106.000 en efectivo**.
+
+**Verificación de sistema**: ambas cadenas de StockMovement son
+internamente consistentes, sin saltos ni anulaciones sin restaurar:
+
+- Milanesa #90216: 6 → −2 (vta 7908) → +30 carga manual → −1,−1,
+  −3 (CC409), −2, −6, −1 (CC411) = 20.
+- Pata muslo #90400 (alta nueva 18/12): +130 → −103 en 47 ventas
+  (incl. #7990 ×30, #8014 ×6) → −13 en 4 fiados (CC406/408/409/411) = 14.
+
+Falsa alarma descartada: ventas #5759/5840/7980/8028 "sin movimientos"
+resultaron ser **ventas-cobro de fiados** (payment mark_as_paid crea Sale
+con `local_uuid` uuid4 plano sin tocar stock — el stock ya se descontó al
+crear el fiado). No son ventas perdidas.
+
+**Sobrante $106.000**: Yasmin confirmó = venta en efectivo NO ticketeada:
+1 pata muslo X3KG + 1 caja milanesa + 1 caja pata muslo 15kg
+(13+50+47=110; cobraron 106 — precio editado/descuento).
+
+**Pata muslo**: sistema 130−103 ventas −13 fiados = 14 vs físico 11.
+La venta #7990 del 19/12 (−30 cajas en una entrega) es sospechosa de
+error de carga física. Pendiente confirmar conteo del comprador/chofer.
+
+## 16. Pollos ENERCOP N°8/N°9 — resolución (21/12)
+
+- La carga del camión (25 cajas N°9) entró en la ficha NOELMA #90233, no
+  en la ENERCOP N°9 #90314 (sigue en 0). Todo el flujo de ventas/fiados
+  de N°9 operó sobre NOELMA.
+- Hipótesis del sábado ("la caja abierta para suelto era N°8 y el −1
+  cayó en NOELMA") **descartada por el conteo del 21/12**: sistema
+  NOELMA=1 y físico N9=1 — el −1 del 18/12 20:11 fue correcto (la caja
+  abierta para pollo suelto SÍ era N°9).
+- 21/12 ~21:00: Yasmin movió la última caja NOELMA (1→0) a la ficha N°8
+  (+1) para poder cargar el fiado **CC #414 ZALAZAR $407.000** (1 caja
+  pollo + 5 pata muslo + 1 soy alas + 1 milanesa). Físico N9=1 = la caja
+  etiquetada de Zalazar pendiente de retiro. Stock pollos cierra 0=0.
+
+## 17. Corrección CC #414 — milanesa en ficha equivocada (21/12)
+
+Yasmin reportó que la milanesa del fiado Zalazar era NOELMA 6kg, no
+CLASICA 5kg. Corregido en producción: det 548 → prod 90216; stock
+90275 +1 (0→1), 90216 −1 (15→14), movimientos `manual` con ref
+"Correccion CC #414". Total del fiado sin cambio ($407.000).
+Este cruce también resuelve el −1 físico de milanesa del reporte
+matutino (la caja que faltaba era la de Zalazar, no una venta sin
+ticket).
+
+**Pendientes abiertos**: 2 cajas pata muslo 15kg sin ticket (sospechosa
+la entrega mayorista #7990 de 30 cajas del 19/12); verificación física
+de PATA MUSLO X3KG (#90260: sistema 4, esperado 3 si la venta de $106K
+fue real); confirmar si la venta de $106.000 se carga retroactivamente.
+
+## 18. Cierre definitivo del ciclo de pollos + venta sin ticket (noche 21/12)
+
+**Hipótesis del sábado descartada**: el −1 manual del 18/12 20:11 en NOELMA
+era CORRECTO — la caja abierta para pollo suelto era una N°9, no una N°8.
+Prueba: antes de los ajustes de la noche, sistema NOELMA=1 y físico N9=1;
+sistema N°8=0 y físico N8=0. Coincidencia exacta sin corrección.
+
+**Movimientos de Yasmin 21/12 ~21:00 AR**: ajuste manual −1 NOELMA (1→0)
+y +1 ENERCOP N°8 (0→1), luego fiado **CC #414 ZALAZAR $407.000**
+(1 caja pollo + 5 pata muslo 15kg + 1 soy alas + 1 milanesa). Movió la
+última caja física (una N°9) a la ficha N°8 para poder fiadoarla → la caja
+N9 que queda en el depósito es la de Zalazar, etiquetada pendiente de
+retiro. Pollos cierran 0=0 libres.
+
+**Venta sin ticket confirmada por Yasmin**: el sobrante de $106.000 fue
+1 pata muslo X3KG + 1 caja milanesa + 1 caja pata muslo 15kg cobrados en
+efectivo sin ticket (la cuenta exacta a precio de lista da $110.000; el
+X3KG salió a ~$9.000, precio editado). Explica: milanesa −1, una pata
+muslo, y el sobrante de caja. Pendiente: cargar la venta retroactivamente
+(fecha a confirmar — si el efectivo sigue en caja conviene fecha de hoy).
+
+**Corrección CC #414 (det 548)**: milanesa CLASICA X5KG → NOELMA X6KG;
+stock 90275 0→1, 90216 15→14. Total sin cambio.
+
+**Sigue abierto**: 2 cajas pata muslo 15kg sin ticket (sospechosa la
+entrega mayorista #7990 ×30 del 19/12 — verificar conteo real con el
+comprador/chofer). Venta de $106.000 pendiente de carga retroactiva
+(fecha a definir según dónde esté el efectivo).

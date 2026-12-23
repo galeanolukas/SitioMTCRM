@@ -3084,3 +3084,118 @@ class StockMovementListView(ValidatePermissionRequiredMixin, LoginRequiredMixin,
             .order_by('user__username')
         )
         return context
+
+
+class ConsignmentBalanceView(ValidatePermissionRequiredMixin, LoginRequiredMixin, TemplateView):
+    """Balance de consignaciones: deuda con cada dueño de mercadería.
+
+    Convención: productos en categoría CONSIGNACION; `cost_price` = monto
+    que se le debe al dueño al vender. El dueño se resuelve del proveedor
+    (si no es el genérico 'CONSIGNACIONES y USADOS') o de
+    `codigo_proveedor` (teléfono/nombre del dueño).
+    """
+    template_name = 'consignment/balance.html'
+    permission_required = 'erp.manage_employee_accounts'
+
+    @staticmethod
+    def _norm(text):
+        return ''.join(ch for ch in (text or '').upper() if ch.isalnum())
+
+    @classmethod
+    def _owner_of(cls, prod):
+        sup = (prod.supplier.name or '').strip() if prod.supplier_id and prod.supplier else ''
+        if sup and 'CONSIGN' not in cls._norm(sup):
+            return sup
+        cod = (prod.codigo_proveedor or '').strip()
+        return cod.upper() if cod else 'SIN IDENTIFICAR'
+
+    def get_context_data(self, **kwargs):
+        from django.db.models import Sum
+        from core.erp.models import DetSale, CashMovement
+
+        context = super().get_context_data(**kwargs)
+        context['title'] = 'Consignaciones — Balance'
+        active_cid = get_active_company_id(self.request)
+
+        from django.db.models import Q
+        prods = (Product.objects
+                 .filter(Q(cat__name__icontains='CONSIGN') |
+                         Q(supplier__name__icontains='CONSIGN'))
+                 .select_related('cat', 'supplier')
+                 .order_by('name'))
+        if active_cid:
+            prods = prods.filter(company_id=active_cid)
+        prods = list(prods)
+
+        sold_qs = DetSale.objects.filter(prod__in=prods, sale__status='confirmed')
+        if active_cid:
+            sold_qs = sold_qs.filter(sale__company_id=active_cid)
+        sold_map = {r['prod_id']: r['qty'] for r in
+                    sold_qs.values('prod_id').annotate(qty=Sum('cant'))}
+
+        owners = {}
+        for p in prods:
+            owner = self._owner_of(p)
+            entry = owners.setdefault(owner, {
+                'en_local': Decimal(0), 'vendido': Decimal(0),
+                'items_local': [], 'items_vendidos': []})
+            cost = p.cost_price or Decimal(0)
+            stock = p.stock or Decimal(0)
+            if stock:
+                entry['en_local'] += stock * cost
+                entry['items_local'].append({
+                    'name': p.name, 'stock': stock,
+                    'cost': cost, 'value': stock * cost})
+            qty = sold_map.get(p.id)
+            if qty:
+                deuda = qty * cost
+                entry['vendido'] += deuda
+                entry['items_vendidos'].append({
+                    'name': p.name, 'qty': qty, 'cost': cost, 'value': deuda})
+
+        # Pagos registrados: egresos de caja marcados CONSIGNACION
+        pays = CashMovement.objects.filter(
+            movement_type='out', description__icontains='CONSIGN'
+        ).select_related('cash_register').order_by('-created_at')
+        if active_cid:
+            pays = pays.filter(cash_register__company_id=active_cid)
+
+        payments = []
+        owner_keys = {o: self._norm(o) for o in owners}
+        paid_by_owner = {o: Decimal(0) for o in owners}
+        for m in pays:
+            desc = m.description or ''
+            ndesc = self._norm(desc)
+            owner_hit = next((o for o, k in owner_keys.items() if k and k in ndesc), None)
+            if owner_hit:
+                paid_by_owner[owner_hit] += m.amount
+            payments.append({
+                'fecha': m.created_at, 'amount': m.amount,
+                'description': desc, 'owner': owner_hit or '— sin asignar —'})
+
+        rows = []
+        total_local = total_vendido = total_pagado = Decimal(0)
+        for owner, e in sorted(owners.items()):
+            pagado = paid_by_owner.get(owner, Decimal(0))
+            rows.append({
+                'owner': owner,
+                'en_local': e['en_local'],
+                'vendido': e['vendido'],
+                'pagado': pagado,
+                'neto': e['vendido'] - pagado,
+                'items_local': e['items_local'],
+                'items_vendidos': e['items_vendidos']})
+            total_local += e['en_local']
+            total_vendido += e['vendido']
+            total_pagado += pagado
+
+        total_pays = sum((m.amount for m in pays), Decimal(0))
+        context['rows'] = rows
+        context['payments'] = payments
+        context['total_local'] = total_local
+        context['total_vendido'] = total_vendido
+        context['total_pagado'] = total_pagado
+        context['total_pays'] = total_pays
+        context['total_neto'] = total_vendido - total_pays
+        context['pagos_sin_asignar'] = total_pays - total_pagado
+        return context
