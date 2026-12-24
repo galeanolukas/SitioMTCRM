@@ -2836,6 +2836,9 @@ class DetalleRemito(models.Model):
     prod = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='Producto')
     cantidad = models.DecimalField(max_digits=9, decimal_places=3, verbose_name='Cantidad')
     precio_unitario = models.DecimalField(max_digits=9, decimal_places=2, verbose_name='Precio Unitario')
+    pvp_final = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True,
+                                    verbose_name='PVP final acordado',
+                                    help_text='Precio de venta fijado en "Ajustar precios"; al procesar pisa el recalculo por margen')
     subtotal = models.DecimalField(max_digits=9, decimal_places=2, verbose_name='Subtotal')
     
     def save(self, *args, **kwargs):

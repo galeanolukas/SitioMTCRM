@@ -404,16 +404,25 @@ def procesar_remito(request, pk):
                         nuevo_costo = (costo_pagado * ajuste).quantize(Decimal('0.01'))
                         if nuevo_costo != producto.cost_price:
                             producto.cost_price = nuevo_costo
-                        margin = producto.margin_percentage or Decimal('0')
-                        discount = producto.get_supplier_discount()
-                        cost_after_discount = producto.cost_price * (Decimal('1') - discount / Decimal('100'))
-                        cost_with_freight = cost_after_discount * (Decimal('1') + (producto.freight_percentage or Decimal('0')) / Decimal('100'))
-                        new_pvp = (cost_with_freight * (Decimal('1') + margin / Decimal('100'))).quantize(Decimal('0.01'))
-                        producto.pvp = Decimal(math.ceil(float(new_pvp)))
                         rate = producto.iva_rate if producto.iva_rate is not None else Decimal('0.21')
                         if rate > Decimal('1'):
                             rate = rate / Decimal('100')
-                        producto.pvp_final = (producto.pvp * (Decimal('1') + rate)).quantize(Decimal('0.01'))
+                        discount = producto.get_supplier_discount()
+                        cost_after_discount = producto.cost_price * (Decimal('1') - discount / Decimal('100'))
+                        cost_with_freight = cost_after_discount * (Decimal('1') + (producto.freight_percentage or Decimal('0')) / Decimal('100'))
+                        if detalle.pvp_final and detalle.pvp_final > 0:
+                            # PVP fijado a mano en "Ajustar precios": aplicarlo
+                            # tal cual (el margen queda implicito vs el costo nuevo)
+                            producto.pvp_final = detalle.pvp_final
+                            producto.pvp = (producto.pvp_final / (Decimal('1') + rate)).quantize(Decimal('0.01'))
+                            if cost_with_freight > 0:
+                                implied = ((producto.pvp / cost_with_freight) - Decimal('1')) * Decimal('100')
+                                producto.margin_percentage = implied.quantize(Decimal('0.01'))
+                        else:
+                            margin = producto.margin_percentage or Decimal('0')
+                            new_pvp = (cost_with_freight * (Decimal('1') + margin / Decimal('100'))).quantize(Decimal('0.01'))
+                            producto.pvp = Decimal(math.ceil(float(new_pvp)))
+                            producto.pvp_final = (producto.pvp * (Decimal('1') + rate)).quantize(Decimal('0.01'))
                         producto.synced_to_server = False
                 else:
                     # Salida: restar stock. Se permite stock negativo: el remito
@@ -611,6 +620,11 @@ def actualizar_margen_remito(request, pk):
                     if cost_with_freight > 0:
                         implied = ((prod.pvp / cost_with_freight) - Decimal('1')) * Decimal('100')
                         prod.margin_percentage = implied.quantize(Decimal('0.01'))
+                    # El PVP acordado queda en la linea: procesar_remito lo
+                    # aplica tal cual y no lo "estira" el ceil+IVA del recalculo
+                    if detalle:
+                        detalle.pvp_final = prod.pvp_final
+                        detalle.save()
                 else:
                     prod.margin_percentage = new_margin
                     if cost_with_freight > 0:
@@ -618,6 +632,9 @@ def actualizar_margen_remito(request, pk):
                         new_pvp = (cost_with_freight * (Decimal('1') + new_margin / Decimal('100'))).quantize(Decimal('0.01'))
                         prod.pvp = Decimal(math.ceil(float(new_pvp)))
                         prod.pvp_final = (prod.pvp * (Decimal('1') + rate)).quantize(Decimal('0.01'))
+                    if detalle:
+                        detalle.pvp_final = None
+                        detalle.save()
                 prod.synced_to_server = False
                 prod.save()
                 count += 1
