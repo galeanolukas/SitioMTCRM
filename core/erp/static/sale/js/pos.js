@@ -15,6 +15,7 @@
   let lastSaleIsBudget = false; // True si la última venta fue un presupuesto
   let pendingWeightProduct = null; // Producto pendiente de ingresar peso
   let originalPrices = {}; // Precios originales para restaurar al cambiar cliente
+  let originalFinals = {}; // PVP final original (con IVA) por item con lista/descuento
   let currentPriceList = null; // Lista de precios activa del cliente seleccionado
   let roundingAdj = 0;       // Ajuste de redondeo del total (- descuento / + recargo)
   let roundingBase = null;   // Total base al que se aplicó el ajuste
@@ -95,15 +96,22 @@
         rate = rate / 100;
       }
       
-      // Calcular subtotal usando precio original (sin descuento de lista)
-      const origPrice = originalPrices[it.id] || price;
-      const origPriceWithIva = origPrice * (1 + rate);
-      subtotal += origPriceWithIva * cant;
-      
-      // Calcular PVP con IVA para el total (con descuento)
-      const price_with_iva = price * (1 + rate);
+      // Calcular PVP con IVA para el total (con descuento): usar el
+      // pvp_final persistido — recomputar neto x (1+IVA) genera centavos
+      // de drift (ej: pvp 7066.12 x 1.21 = 8550.01 en vez de 8550.00)
+      const price_with_iva = (it.pvp_final && !isNaN(parseFloat(it.pvp_final)))
+        ? parseFloat(it.pvp_final)
+        : price * (1 + rate);
       it.subtotal = price_with_iva * cant;
       total += it.subtotal;
+
+      // Calcular subtotal usando precio original (sin descuento de lista)
+      const origNet = originalPrices[it.id] !== undefined ? originalPrices[it.id] : price;
+      const origFinalStored = parseFloat(originalFinals[it.id]);
+      const origPriceWithIva = (!isNaN(origFinalStored) && origFinalStored > 0)
+        ? origFinalStored
+        : (originalPrices[it.id] !== undefined ? origNet * (1 + rate) : price_with_iva);
+      subtotal += origPriceWithIva * cant;
     });
     
     const savings = subtotal - total;
@@ -152,6 +160,7 @@
     // Resetear también la lista de precios aplicada para que el
     // descuento no persista en el resumen ni en la próxima venta
     originalPrices = {};
+    originalFinals = {};
     currentPriceList = null;
     roundingAdj = 0;
     roundingBase = null;
@@ -293,6 +302,7 @@
             if (resp.has_price_list && resp.prices && resp.prices[String(prod.id)] !== undefined) {
               const adjusted = resp.prices[String(prod.id)];
               originalPrices[prod.id] = finalPrice;
+              originalFinals[prod.id] = it.pvp_final;
               const ratio = adjusted / finalPrice;
               finalPrice = adjusted;
               it.price = adjusted;
@@ -1118,6 +1128,7 @@
                   items.forEach(it => {
                     if (originalPrices[it.id] === undefined) {
                       originalPrices[it.id] = it.price;
+                      originalFinals[it.id] = it.pvp_final;
                     }
                     const adjusted = resp2.prices[String(it.id)];
                     if (adjusted !== undefined) {
@@ -1159,6 +1170,7 @@
         }
       });
       originalPrices = {};
+      originalFinals = {};
     }
     // Siempre limpiar la lista activa, aunque no haya precios guardados
     currentPriceList = null;
@@ -1265,6 +1277,7 @@
       if (!it) return;
       if (originalPrices[it.id] === undefined) {
         originalPrices[it.id] = it.price;
+        originalFinals[it.id] = it.pvp_final;
       }
       $.ajax({
         url: window.location.pathname,
@@ -1307,6 +1320,7 @@
     items.forEach(it => {
       if (originalPrices[it.id] === undefined) {
         originalPrices[it.id] = it.price;
+        originalFinals[it.id] = it.pvp_final;
       }
     });
     
