@@ -675,3 +675,26 @@ Pablo quería filtrar el reporte de ventas por tipo de producto. En DJP el campo
   — es set absoluto, NO duplica stock; solo duplica la línea. Cosmético.
 - Fiados pendientes emp10 al 12/12: CC#399 Braian $240.000 (3× N8),
   CC#400 Sufi $160.000 (2× N9), ambos del 11/12 impagos.
+
+## 23-24/12 — DJP (emp7): POS combinado débito+crédito y remito PVP redondeado
+
+- **Commit `89493451`**: pago combinado ahora admite Tarjeta en ambas partes
+  (débito + crédito en la misma venta). Antes el segundo select ocultaba el
+  método ya elegido y había un solo radio tipo/plan compartido → una parte
+  débito quedaba forzada a plan de crédito con recargo (o un crédito podía
+  salir sin recargo). Ahora cada parte tarjeta tiene su propio bloque
+  tipo+plan en el paso 2; el recargo se calcula por parte de crédito;
+  `payment_details` guarda `card_type`/plan por parte.
+- **Commit `40d478c2` + migración 0026**: `DetalleRemito.pvp_final` guarda el
+  PVP acordado por línea desde el modal "Ajustar precios". `procesar_remito`
+  lo aplica tal cual (pvp = pvpf/(1+IVA), margen implícito vs costo nuevo) en
+  vez de recalcular con `ceil(pvp)×1.21` que estiraba el final ~$1-2 por
+  encima del redondo cargado (caso remito R-001176: $95.000 cargado →
+  $95.001,94 al procesar). Líneas ajustadas solo por margen siguen el
+  recálculo de siempre.
+- **Reparados 24 productos del R-001176** (vía shell, snapshot en
+  MarginAdjustmentHistory): pvp_final al múltiplo de 5 acordado (ej. funda
+  20mm 95000, funda 10mm 57000, soportes 18050/11400/23750/50220/36270).
+- Pendiente DJP: facturación AFIP (ventas salen pendiente_autorizacion sin
+  CAE); panel Consignaciones ya deployado (Finanzas → Consignaciones) —
+  propuesto ledger automático de deuda por dueño, aguardando respuesta.
