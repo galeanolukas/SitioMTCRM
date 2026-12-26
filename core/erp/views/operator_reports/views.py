@@ -764,6 +764,105 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                         'start_date': start_date,
                         'end_date': end_date
                     }
+                elif report_format == 'weekly_close':
+                    # Planilla "cierre semanal" (estilo Excel de Cintia): una fila
+                    # por dia, columnas por metodo de pago + gastos, y resumen
+                    # venta - gastos - compras.
+                    from collections import OrderedDict
+                    from core.erp.models import Expense
+
+                    day_names = ['Lunes', 'Martes', 'Miércoles', 'Jueves',
+                                 'Viernes', 'Sábado', 'Domingo']
+                    start_d = datetime.strptime(start_date, '%Y-%m-%d').date()
+                    end_d = datetime.strptime(end_date, '%Y-%m-%d').date()
+
+                    day_acc = OrderedDict()
+                    d = start_d
+                    while d <= end_d:
+                        day_acc[d] = {'cash': 0.0, 'mp': 0.0, 'transfer': 0.0,
+                                      'card': 0.0, 'check': 0.0, 'other': 0.0,
+                                      'gastos': 0.0}
+                        d += timedelta(days=1)
+
+                    # debt = fiados: no es plata que entro, se excluye igual que
+                    # en el reporte por metodo de pago
+                    for sale in sales.exclude(payment_method='debt'):
+                        dkey = timezone.localtime(sale.date_joined).date()
+                        if dkey not in day_acc:
+                            continue
+                        acc = day_acc[dkey]
+                        pm = sale.payment_method
+                        parts = None
+                        if pm == 'combined' or (pm and '+' in pm):
+                            pd = getattr(sale, 'payment_details', [])
+                            parts = (pd.get('payments', []) if isinstance(pd, dict)
+                                     else (pd if isinstance(pd, list) else []))
+                        if parts:
+                            for part in parts:
+                                if not isinstance(part, dict):
+                                    continue
+                                m = part.get('method', '')
+                                amt = float(part.get('amount_final') or part.get('amount') or 0)
+                                acc[m if m in ('cash', 'mp', 'transfer', 'card', 'check') else 'other'] += amt
+                        else:
+                            acc[pm if pm in ('cash', 'mp', 'transfer', 'card', 'check') else 'other'] += float(sale.total)
+
+                    # Gastos/compras: los egresos se cargan como Expense.
+                    # Los pagos de mercaderia (camiones) llevan descripcion
+                    # "CAMION ..." y van a la columna Compras de la planilla;
+                    # el resto son los gastos del dia.
+                    compras = []
+                    exp_qs = Expense.objects.filter(
+                        is_active=True, date__range=[start_d, end_d])
+                    if active_cid:
+                        exp_qs = exp_qs.filter(company_id=active_cid)
+                    for e in exp_qs.order_by('date', 'id'):
+                        desc = (e.description or '').strip()
+                        if desc.upper().startswith('CAMION') or e.supplier_id:
+                            compras.append({
+                                'date': e.date.strftime('%d/%m/%Y'),
+                                'description': desc,
+                                'supplier': e.supplier.name if e.supplier_id else '',
+                                'payment_method': e.get_payment_method_display(),
+                                'amount': float(e.amount),
+                            })
+                        elif e.date in day_acc:
+                            day_acc[e.date]['gastos'] += float(e.amount)
+                    compras_total = sum(c['amount'] for c in compras)
+
+                    days = []
+                    tot = {'cash': 0.0, 'mp': 0.0, 'transfer': 0.0, 'card': 0.0,
+                           'check': 0.0, 'other': 0.0, 'gastos': 0.0}
+                    for dkey, acc in day_acc.items():
+                        for k in tot:
+                            tot[k] += acc[k]
+                        days.append({'date': dkey.strftime('%d/%m/%Y'),
+                                     'weekday': day_names[dkey.weekday()], **acc})
+
+                    # Comision MP + tarjetas (convenio que usa Cintia: 1,6%)
+                    comision = (tot['mp'] + tot['card']) * 0.016
+                    venta = tot['cash'] + tot['mp'] + tot['transfer'] + tot['card'] + tot['check'] + tot['other']
+                    gastos_total = tot['gastos'] + comision
+                    neto = venta - gastos_total
+
+                    data = {
+                        'success': True,
+                        'report_format': 'weekly_close',
+                        'days': days,
+                        'totals': tot,
+                        'comision_mp': comision,
+                        'comision_pct': 1.6,
+                        'venta': venta,
+                        'gastos': gastos_total,
+                        'gastos_sin_comision': tot['gastos'],
+                        'neto': neto,
+                        'compras': compras,
+                        'compras_total': compras_total,
+                        'diferencia': neto - compras_total,
+                        'period_type': report_type,
+                        'start_date': start_date,
+                        'end_date': end_date
+                    }
                 else:
                     # Calculate totals (formato por método de pago agrupado por venta)
                     # Ventas 'debt' = fiados: no son plata que entró, van al

@@ -39,6 +39,7 @@
                                 <label for="report_format">Formato</label>
                                 <select name="report_format" id="report_format" class="form-control">
                                     <option value="payment">Por Método de Pago</option>
+                                    <option value="weekly_close">Cierre semanal (planilla)</option>
                                     <option value="products">Ranking de Productos</option>
                                     <option value="stock_control">Control de Stock</option>
                                     <option value="fiscal">Detalle Fiscal (IVA/AFIP)</option>
@@ -395,6 +396,8 @@ function displayReport(data) {
         displayCCReport(data);
     } else if (data.report_format === 'stock_control') {
         displayStockControlReport(data);
+    } else if (data.report_format === 'weekly_close') {
+        displayWeeklyCloseReport(data);
     } else {
         // Mostrar reporte por método de pago (original)
         displayPaymentReport(data);
@@ -796,6 +799,85 @@ function displayPaymentReport(data) {
         $('#report-table').show();
         $('#observations-section').show();
     }
+}
+
+function displayWeeklyCloseReport(data) {
+    // Planilla "cierre semanal" estilo Excel: una fila por dia, columnas por
+    // metodo de pago + gastos, y resumen venta - gastos - compras.
+    const tbody = $('#sales-tbody');
+    tbody.empty();
+    const money = (v) => (parseFloat(v) || 0).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const cell = (v) => `<td class="text-right">${parseFloat(v) ? '$' + money(v) : ''}</td>`;
+
+    $('#table-head').html(`
+        <tr>
+            <th colspan="8" class="text-center bg-secondary text-white">
+                CIERRE SEMANAL — ${data.start_date} A ${data.end_date}
+            </th>
+        </tr>
+        <tr>
+            <th>Día</th>
+            <th class="text-right">Efectivo</th>
+            <th class="text-right">Mercado Pago</th>
+            <th class="text-right">Transferencias</th>
+            <th class="text-right">Tarjeta</th>
+            <th class="text-right">Cheque</th>
+            <th class="text-right">Otros</th>
+            <th class="text-right">GASTOS</th>
+        </tr>
+    `);
+
+    (data.days || []).forEach(function(d) {
+        tbody.append(`<tr>
+            <td>${d.weekday} ${d.date}</td>
+            ${cell(d.cash)}${cell(d.mp)}${cell(d.transfer)}${cell(d.card)}${cell(d.check)}${cell(d.other)}${cell(d.gastos)}
+        </tr>`);
+    });
+
+    // Fila comision MP + tarjetas (como en la planilla manual)
+    tbody.append(`<tr class="text-muted">
+        <td>Comisión MP + tarjetas ${data.comision_pct}%</td>
+        <td></td><td></td><td></td><td></td><td></td><td></td>
+        <td class="text-right">$${money(data.comision_mp)}</td>
+    </tr>`);
+
+    const t = data.totals || {};
+    let footHtml = `
+        <tr class="font-weight-bold bg-light">
+            <td>TOTAL SEMANAL</td>
+            ${cell(t.cash)}${cell(t.mp)}${cell(t.transfer)}${cell(t.card)}${cell(t.check)}${cell(t.other)}
+            <td class="text-right">$${money(data.gastos)}</td>
+        </tr>
+        <tr class="font-weight-bold">
+            <td colspan="4">VENTA DE LA SEMANA: <span class="text-primary">$${money(data.venta)}</span></td>
+            <td colspan="4">GASTOS: $${money(data.gastos)}</td>
+        </tr>`;
+    if ((data.compras || []).length) {
+        footHtml += `<tr class="bg-secondary text-white">
+            <td colspan="8">COMPRAS DE LA SEMANA (mercadería)</td>
+        </tr>`;
+        data.compras.forEach(function(c) {
+            const label = c.description + (c.supplier ? ' — ' + c.supplier : '') + ' (' + c.payment_method + ')';
+            footHtml += `<tr>
+                <td>${c.date}</td>
+                <td colspan="6">${label}</td>
+                <td class="text-right">$${money(c.amount)}</td>
+            </tr>`;
+        });
+    }
+    footHtml += `
+        <tr class="font-weight-bold">
+            <td colspan="4">TOTAL: <span class="text-success">$${money(data.neto)}</span></td>
+            <td colspan="4">Compras de la semana: $${money(data.compras_total)}</td>
+        </tr>
+        <tr class="font-weight-bold bg-warning">
+            <td colspan="8">DIFERENCIA: $${money(data.diferencia)}</td>
+        </tr>`;
+    $('#table-foot').html(footHtml);
+
+    $('#empty-state').hide();
+    $('#report-table').show();
+    $('#observations-section').show();
 }
 
 function displayCCReport(data) {
