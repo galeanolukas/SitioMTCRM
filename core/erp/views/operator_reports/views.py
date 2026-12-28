@@ -32,6 +32,21 @@ except ImportError:
     OPENPYXL_AVAILABLE = False
 
 
+def format_date_latam(date_str):
+    """'2026-12-18' (o '18/12/2026') -> '18/12/2026'. Devuelve '' si vacio."""
+    if not date_str:
+        return ''
+    try:
+        for fmt in ['%Y-%m-%d', '%d/%m/%Y']:
+            try:
+                return datetime.strptime(date_str, fmt).strftime('%d/%m/%Y')
+            except ValueError:
+                continue
+    except Exception:
+        pass
+    return date_str
+
+
 def _products_summary(det_sales):
     """Productos de una venta, uno por línea, con cantidad (x2, x0.5, etc)."""
     parts = []
@@ -1129,7 +1144,7 @@ def operator_sales_export(request):
                 user_name = request.user.get_full_name() or request.user.username
                 writer.writerow([f"CONTROL DE CUENTAS CORRIENTES - {company_name}"])
                 writer.writerow([f"Generado por: {user_name}"])
-                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)}"])
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 writer.writerow([])
 
@@ -1168,7 +1183,7 @@ def operator_sales_export(request):
                     except Company.DoesNotExist:
                         pass
                 writer.writerow([f"CONTROL DE STOCK - {company_name}"])
-                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)}"])
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 writer.writerow([])
 
@@ -1198,7 +1213,7 @@ def operator_sales_export(request):
                     except Company.DoesNotExist:
                         pass
                 writer.writerow([f"CIERRE SEMANAL - {company_name}"])
-                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)}"])
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 writer.writerow([])
 
@@ -1240,7 +1255,7 @@ def operator_sales_export(request):
                 
                 writer = csv.writer(response)
                 writer.writerow(['REPORTE DE RANKING DE PRODUCTOS'])
-                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)}"])
                 writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
                 if only_sold:
                     writer.writerow(['Filtro: solo productos con ventas'])
@@ -1292,7 +1307,7 @@ def operator_sales_export(request):
             # Add header information
             writer.writerow([f"REPORTE DE VENTAS - {company_name}"])
             writer.writerow([f"Generado por: {user_name}"])
-            writer.writerow([f"Período: {start_date} al {end_date}"])
+            writer.writerow([f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)}"])
             writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
             writer.writerow([])
             
@@ -1498,7 +1513,7 @@ def operator_sales_export(request):
                 ws['A2'].font = Font(bold=True, size=14)
                 ws.append([''])
                 ws.append(['Generado por:', user_name])
-                ws.append(['Período:', f'{start_date} al {end_date}'])
+                ws.append(['Período:', f'{format_date_latam(start_date)} al {format_date_latam(end_date)}'])
                 ws.append([''])
 
                 headers = ['Día', 'Fecha', 'Efectivo', 'Mercado Pago', 'Transferencias',
@@ -1579,7 +1594,7 @@ def operator_sales_export(request):
                 ws['A2'].font = Font(bold=True, size=14)
                 ws.append([''])
                 ws.append(['Generado por:', user_name])
-                ws.append(['Período:', f'{start_date} al {end_date}'])
+                ws.append(['Período:', f'{format_date_latam(start_date)} al {format_date_latam(end_date)}'])
                 ws.append(['Fecha de generación:', timezone.now().strftime('%d/%m/%Y %H:%M')])
                 ws.append([''])
 
@@ -1673,7 +1688,7 @@ def operator_sales_export(request):
             
             ws.append([''])
             ws.append(['Generado por:', user_name])
-            ws.append(['Período:', f'{start_date} al {end_date}'])
+            ws.append(['Período:', f'{format_date_latam(start_date)} al {format_date_latam(end_date)}'])
             ws.append(['Fecha de generación:', timezone.now().strftime('%d/%m/%Y %H:%M')])
             ws.append([''])
             
@@ -2046,23 +2061,6 @@ def generate_pdf_report(sales, start_date, end_date, company_id, user, report_ty
     operator_name = getattr(user, 'username', 'Operador')
     
     # Función para formatear fecha a formato latinoamericano
-    def format_date_latam(date_str):
-        if not date_str:
-            return ''
-        try:
-            from datetime import datetime
-            # Intentar diferentes formatos de entrada
-            for fmt in ['%Y-%m-%d', '%d/%m/%Y']:
-                try:
-                    date_obj = datetime.strptime(date_str, fmt)
-                    return date_obj.strftime('%d/%m/%Y')
-                except ValueError:
-                    continue
-            # Si no funciona ningún formato, devolver original
-            return date_str
-        except:
-            return date_str
-    
     # Determinar el texto del período según el tipo de reporte
     if report_type == 'daily':
         period_text = f"Fecha: {format_date_latam(start_date)}"
@@ -2483,23 +2481,6 @@ def generate_products_pdf_report(sales, start_date, end_date, company_id, user, 
     
     operator_name = getattr(user, 'username', 'Operador')
     
-    def format_date_latam(date_str):
-        if not date_str:
-            return ''
-        try:
-            from datetime import datetime
-            # Intentar diferentes formatos de entrada
-            for fmt in ['%Y-%m-%d', '%d/%m/%Y']:
-                try:
-                    date_obj = datetime.strptime(date_str, fmt)
-                    return date_obj.strftime('%d/%m/%Y')
-                except ValueError:
-                    continue
-            # Si no funciona ningún formato, devolver original
-            return date_str
-        except:
-            return date_str
-    
     if report_type == 'daily':
         period_text = f"Fecha: {format_date_latam(start_date)}"
     elif report_type == 'weekly':
@@ -2757,7 +2738,7 @@ def generate_cc_pdf_report(start_date, end_date, company_id, user):
     story = [
         Paragraph(f"{company_name} - Control de Cuentas Corrientes", header_style),
         Spacer(1, 4),
-        Paragraph(f"Período: {start_date} al {end_date} | Operador: {operator_name}", sub_style),
+        Paragraph(f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)} | Operador: {operator_name}", sub_style),
         Spacer(1, 8),
     ]
 
@@ -2912,7 +2893,7 @@ def generate_weekly_close_pdf_report(sales, start_date, end_date, company_id, us
     story = [
         Paragraph(f"{company_name} - Cierre Semanal", header_style),
         Spacer(1, 4),
-        Paragraph(f"Período: {start_date} al {end_date} | Operador: {operator_name}", sub_style),
+        Paragraph(f"Período: {format_date_latam(start_date)} al {format_date_latam(end_date)} | Operador: {operator_name}", sub_style),
         Spacer(1, 8),
     ]
 
