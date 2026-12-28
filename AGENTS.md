@@ -698,3 +698,27 @@ Pablo quería filtrar el reporte de ventas por tipo de producto. En DJP el campo
 - Pendiente DJP: facturación AFIP (ventas salen pendiente_autorizacion sin
   CAE); panel Consignaciones ya deployado (Finanzas → Consignaciones) —
   propuesto ledger automático de deuda por dueño, aguardando respuesta.
+
+## 24/12 — emp10: venta $106.000 movida al sábado + formato "Cierre semanal"
+
+- Venta sin ticket de $106.000 (la de la auditoría de stock) movida de
+  domingo 20/12 a sábado 19/12 19:30 para que caiga en la fila del sábado
+  de la planilla de Cintia (era la única diferencia del cierre semanal).
+- Commit `f69b4206`: nuevo formato "Cierre semanal (planilla)" en
+  Ventas → Reporte de Ventas (Formato, NO "Tipo de Reporte" — ese solo
+  fija fechas; "Últimos 7 días" = 7 corridos desde hoy, no vie→jue).
+  Una fila por día con Efectivo/MP/Transferencias/Tarjeta/Cheque/Gastos,
+  comisión MP 1.6%, totales y bloque "Compras de la semana" itemizado.
+- **Convención emp10**: los egresos se cargan como `Expense` (no
+  CashMovement). Compras de mercadería = Expense con proveedor cargado
+  o descripción que empieza con "CAMION" (CAMION SANTA ANA / NOELMA).
+  Gastos = el resto. emp10 no usa remitos de entrada para compras.
+- Los dos camiones del 18/12 (NOELMA 1.837.500 + SANTA ANA 16.118.260)
+  los había reportado en el cierre anterior → se les cambió `date` a
+  17/12 (ids 555/556). El cierre 18-24 muestra solo el camión del 21
+  ($13.312.082) = su Excel.
+- Export PDF/CSV/Excel del formato weekly_close: commit siguiente —
+  `get_weekly_close_data()` compartido + `generate_weekly_close_pdf_report`
+  (antes el export caía al generador genérico de ventas).
+- Dif. menor conocida: gastos mié 23/12 sistema 128.800 vs su planilla
+  128.000 ($800 — el "AGUA" lo anotó distinto).

@@ -567,6 +567,100 @@ def get_cc_report_data(start_date, end_date, company_id=None):
     return rows, totals
 
 
+def get_weekly_close_data(sales, start_date, end_date, active_cid=None):
+    """Planilla "cierre semanal" (estilo Excel de AcroActivo): una fila por dia,
+    columnas por metodo de pago + gastos, y resumen venta - gastos - compras.
+    Gastos/compras se leen de Expense: los pagos de mercaderia (proveedor
+    cargado o descripcion "CAMION ...") van a Compras; el resto a Gastos.
+    """
+    from collections import OrderedDict
+    from core.erp.models import Expense
+
+    day_names = ['Lunes', 'Martes', 'Miércoles', 'Jueves',
+                 'Viernes', 'Sábado', 'Domingo']
+    start_d = datetime.strptime(start_date, '%Y-%m-%d').date()
+    end_d = datetime.strptime(end_date, '%Y-%m-%d').date()
+
+    day_acc = OrderedDict()
+    d = start_d
+    while d <= end_d:
+        day_acc[d] = {'cash': 0.0, 'mp': 0.0, 'transfer': 0.0,
+                      'card': 0.0, 'check': 0.0, 'other': 0.0,
+                      'gastos': 0.0}
+        d += timedelta(days=1)
+
+    # debt = fiados: no es plata que entro, se excluye igual que
+    # en el reporte por metodo de pago
+    for sale in sales.exclude(payment_method='debt'):
+        dkey = timezone.localtime(sale.date_joined).date()
+        if dkey not in day_acc:
+            continue
+        acc = day_acc[dkey]
+        pm = sale.payment_method
+        parts = None
+        if pm == 'combined' or (pm and '+' in pm):
+            pd = getattr(sale, 'payment_details', [])
+            parts = (pd.get('payments', []) if isinstance(pd, dict)
+                     else (pd if isinstance(pd, list) else []))
+        if parts:
+            for part in parts:
+                if not isinstance(part, dict):
+                    continue
+                m = part.get('method', '')
+                amt = float(part.get('amount_final') or part.get('amount') or 0)
+                acc[m if m in ('cash', 'mp', 'transfer', 'card', 'check') else 'other'] += amt
+        else:
+            acc[pm if pm in ('cash', 'mp', 'transfer', 'card', 'check') else 'other'] += float(sale.total)
+
+    compras = []
+    exp_qs = Expense.objects.using(sales.db).filter(
+        is_active=True, date__range=[start_d, end_d])
+    if active_cid:
+        exp_qs = exp_qs.filter(company_id=active_cid)
+    for e in exp_qs.order_by('date', 'id'):
+        desc = (e.description or '').strip()
+        if desc.upper().startswith('CAMION') or e.supplier_id:
+            compras.append({
+                'date': e.date.strftime('%d/%m/%Y'),
+                'description': desc,
+                'supplier': e.supplier.name if e.supplier_id else '',
+                'payment_method': e.get_payment_method_display(),
+                'amount': float(e.amount),
+            })
+        elif e.date in day_acc:
+            day_acc[e.date]['gastos'] += float(e.amount)
+    compras_total = sum(c['amount'] for c in compras)
+
+    days = []
+    tot = {'cash': 0.0, 'mp': 0.0, 'transfer': 0.0, 'card': 0.0,
+           'check': 0.0, 'other': 0.0, 'gastos': 0.0}
+    for dkey, acc in day_acc.items():
+        for k in tot:
+            tot[k] += acc[k]
+        days.append({'date': dkey.strftime('%d/%m/%Y'),
+                     'weekday': day_names[dkey.weekday()], **acc})
+
+    # Comision MP + tarjetas (convenio que usa Cintia: 1,6%)
+    comision = (tot['mp'] + tot['card']) * 0.016
+    venta = tot['cash'] + tot['mp'] + tot['transfer'] + tot['card'] + tot['check'] + tot['other']
+    gastos_total = tot['gastos'] + comision
+    neto = venta - gastos_total
+
+    return {
+        'days': days,
+        'totals': tot,
+        'comision_mp': comision,
+        'comision_pct': 1.6,
+        'venta': venta,
+        'gastos': gastos_total,
+        'gastos_sin_comision': tot['gastos'],
+        'neto': neto,
+        'compras': compras,
+        'compras_total': compras_total,
+        'diferencia': neto - compras_total,
+    }
+
+
 class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixin, TemplateView):
     template_name = 'operator_reports/sales_report.html'
     permission_required = 'erp.view_sale'
@@ -765,104 +859,15 @@ class OperatorSalesReportView(LoginRequiredMixin, ValidatePermissionRequiredMixi
                         'end_date': end_date
                     }
                 elif report_format == 'weekly_close':
-                    # Planilla "cierre semanal" (estilo Excel de Cintia): una fila
-                    # por dia, columnas por metodo de pago + gastos, y resumen
-                    # venta - gastos - compras.
-                    from collections import OrderedDict
-                    from core.erp.models import Expense
-
-                    day_names = ['Lunes', 'Martes', 'Miércoles', 'Jueves',
-                                 'Viernes', 'Sábado', 'Domingo']
-                    start_d = datetime.strptime(start_date, '%Y-%m-%d').date()
-                    end_d = datetime.strptime(end_date, '%Y-%m-%d').date()
-
-                    day_acc = OrderedDict()
-                    d = start_d
-                    while d <= end_d:
-                        day_acc[d] = {'cash': 0.0, 'mp': 0.0, 'transfer': 0.0,
-                                      'card': 0.0, 'check': 0.0, 'other': 0.0,
-                                      'gastos': 0.0}
-                        d += timedelta(days=1)
-
-                    # debt = fiados: no es plata que entro, se excluye igual que
-                    # en el reporte por metodo de pago
-                    for sale in sales.exclude(payment_method='debt'):
-                        dkey = timezone.localtime(sale.date_joined).date()
-                        if dkey not in day_acc:
-                            continue
-                        acc = day_acc[dkey]
-                        pm = sale.payment_method
-                        parts = None
-                        if pm == 'combined' or (pm and '+' in pm):
-                            pd = getattr(sale, 'payment_details', [])
-                            parts = (pd.get('payments', []) if isinstance(pd, dict)
-                                     else (pd if isinstance(pd, list) else []))
-                        if parts:
-                            for part in parts:
-                                if not isinstance(part, dict):
-                                    continue
-                                m = part.get('method', '')
-                                amt = float(part.get('amount_final') or part.get('amount') or 0)
-                                acc[m if m in ('cash', 'mp', 'transfer', 'card', 'check') else 'other'] += amt
-                        else:
-                            acc[pm if pm in ('cash', 'mp', 'transfer', 'card', 'check') else 'other'] += float(sale.total)
-
-                    # Gastos/compras: los egresos se cargan como Expense.
-                    # Los pagos de mercaderia (camiones) llevan descripcion
-                    # "CAMION ..." y van a la columna Compras de la planilla;
-                    # el resto son los gastos del dia.
-                    compras = []
-                    exp_qs = Expense.objects.filter(
-                        is_active=True, date__range=[start_d, end_d])
-                    if active_cid:
-                        exp_qs = exp_qs.filter(company_id=active_cid)
-                    for e in exp_qs.order_by('date', 'id'):
-                        desc = (e.description or '').strip()
-                        if desc.upper().startswith('CAMION') or e.supplier_id:
-                            compras.append({
-                                'date': e.date.strftime('%d/%m/%Y'),
-                                'description': desc,
-                                'supplier': e.supplier.name if e.supplier_id else '',
-                                'payment_method': e.get_payment_method_display(),
-                                'amount': float(e.amount),
-                            })
-                        elif e.date in day_acc:
-                            day_acc[e.date]['gastos'] += float(e.amount)
-                    compras_total = sum(c['amount'] for c in compras)
-
-                    days = []
-                    tot = {'cash': 0.0, 'mp': 0.0, 'transfer': 0.0, 'card': 0.0,
-                           'check': 0.0, 'other': 0.0, 'gastos': 0.0}
-                    for dkey, acc in day_acc.items():
-                        for k in tot:
-                            tot[k] += acc[k]
-                        days.append({'date': dkey.strftime('%d/%m/%Y'),
-                                     'weekday': day_names[dkey.weekday()], **acc})
-
-                    # Comision MP + tarjetas (convenio que usa Cintia: 1,6%)
-                    comision = (tot['mp'] + tot['card']) * 0.016
-                    venta = tot['cash'] + tot['mp'] + tot['transfer'] + tot['card'] + tot['check'] + tot['other']
-                    gastos_total = tot['gastos'] + comision
-                    neto = venta - gastos_total
-
-                    data = {
+                    # Planilla "cierre semanal" (estilo Excel de Cintia)
+                    data = get_weekly_close_data(sales, start_date, end_date, active_cid)
+                    data.update({
                         'success': True,
                         'report_format': 'weekly_close',
-                        'days': days,
-                        'totals': tot,
-                        'comision_mp': comision,
-                        'comision_pct': 1.6,
-                        'venta': venta,
-                        'gastos': gastos_total,
-                        'gastos_sin_comision': tot['gastos'],
-                        'neto': neto,
-                        'compras': compras,
-                        'compras_total': compras_total,
-                        'diferencia': neto - compras_total,
                         'period_type': report_type,
                         'start_date': start_date,
                         'end_date': end_date
-                    }
+                    })
                 else:
                     # Calculate totals (formato por método de pago agrupado por venta)
                     # Ventas 'debt' = fiados: no son plata que entró, van al
@@ -1098,6 +1103,8 @@ def operator_sales_export(request):
                 return generate_products_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type, category_id=category_id, only_sold=only_sold)
             elif report_format == 'cc':
                 return generate_cc_pdf_report(start_date, end_date, active_cid, request.user)
+            elif report_format == 'weekly_close':
+                return generate_weekly_close_pdf_report(sales, start_date, end_date, active_cid, request.user)
             else:
                 return generate_pdf_report(sales, start_date, end_date, active_cid, request.user, report_type)
         
@@ -1174,6 +1181,51 @@ def operator_sales_export(request):
                         r['exits_detail'], r['adjust_total'], adj_detail,
                         r['stock_end'], r['stock_now'], r['post_period']
                     ])
+                return response
+
+            # Cierre semanal (planilla)
+            if report_format == 'weekly_close':
+                wc = get_weekly_close_data(sales, start_date, end_date, active_cid)
+
+                response = HttpResponse(content_type='text/csv')
+                response['Content-Disposition'] = f'attachment; filename="cierre_semanal_{start_date}_al_{end_date}.csv"'
+
+                writer = csv.writer(response)
+                company_name = "Todas las Empresas"
+                if active_cid:
+                    try:
+                        company_name = Company.objects.get(id=active_cid).name
+                    except Company.DoesNotExist:
+                        pass
+                writer.writerow([f"CIERRE SEMANAL - {company_name}"])
+                writer.writerow([f"Período: {start_date} al {end_date}"])
+                writer.writerow([f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}"])
+                writer.writerow([])
+
+                writer.writerow(['Día', 'Fecha', 'Efectivo', 'Mercado Pago', 'Transferencias',
+                                 'Tarjeta', 'Cheque', 'Otros', 'Gastos'])
+                for d in wc['days']:
+                    writer.writerow([
+                        d['weekday'], d['date'], d['cash'], d['mp'], d['transfer'],
+                        d['card'], d['check'], d['other'], d['gastos']
+                    ])
+                writer.writerow([f"Comisión MP + tarjetas {wc['comision_pct']}%", '', '', '', '', '', '', '',
+                                 round(wc['comision_mp'], 2)])
+                t = wc['totals']
+                writer.writerow(['TOTAL SEMANAL', '', t['cash'], t['mp'], t['transfer'],
+                                 t['card'], t['check'], t['other'], round(wc['gastos'], 2)])
+                writer.writerow([])
+                writer.writerow(['VENTA DE LA SEMANA', round(wc['venta'], 2)])
+                writer.writerow(['GASTOS', round(wc['gastos'], 2)])
+                writer.writerow(['TOTAL', round(wc['neto'], 2)])
+                if wc['compras']:
+                    writer.writerow([])
+                    writer.writerow(['COMPRAS DE LA SEMANA (mercadería)'])
+                    for c in wc['compras']:
+                        writer.writerow([c['date'], c['description'], c['supplier'],
+                                         c['payment_method'], c['amount']])
+                    writer.writerow(['Compras de la semana', '', '', '', wc['compras_total']])
+                writer.writerow(['DIFERENCIA', round(wc['diferencia'], 2)])
                 return response
 
             # Si es formato de productos, generar CSV de ranking
@@ -1420,6 +1472,87 @@ def operator_sales_export(request):
             from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
             from django.http import HttpResponse
             from io import BytesIO
+
+            # Cierre semanal (planilla)
+            if report_format == 'weekly_close':
+                wc = get_weekly_close_data(sales, start_date, end_date, active_cid)
+
+                response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                response['Content-Disposition'] = f'attachment; filename="cierre_semanal_{start_date}_al_{end_date}.xlsx"'
+
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = 'Cierre semanal'
+
+                company_name = "Todas las Empresas"
+                if active_cid:
+                    try:
+                        company_name = Company.objects.get(id=active_cid).name
+                    except Company.DoesNotExist:
+                        pass
+                user_name = request.user.get_full_name() or request.user.username
+
+                ws.append(['CIERRE SEMANAL'])
+                ws['A1'].font = Font(bold=True, size=16)
+                ws.append([company_name])
+                ws['A2'].font = Font(bold=True, size=14)
+                ws.append([''])
+                ws.append(['Generado por:', user_name])
+                ws.append(['Período:', f'{start_date} al {end_date}'])
+                ws.append([''])
+
+                headers = ['Día', 'Fecha', 'Efectivo', 'Mercado Pago', 'Transferencias',
+                           'Tarjeta', 'Cheque', 'Otros', 'Gastos']
+                ws.append(headers)
+                header_row = ws.max_row
+                header_fill = PatternFill(start_color='366092', end_color='366092', fill_type='solid')
+                thin_border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                                     top=Side(style='thin'), bottom=Side(style='thin'))
+                for col_num in range(1, len(headers) + 1):
+                    cell = ws.cell(row=header_row, column=col_num)
+                    cell.font = Font(bold=True, color='FFFFFF')
+                    cell.alignment = Alignment(horizontal='center')
+                    cell.fill = header_fill
+
+                for d in wc['days']:
+                    ws.append([d['weekday'], d['date'], d['cash'] or None, d['mp'] or None,
+                               d['transfer'] or None, d['card'] or None, d['check'] or None,
+                               d['other'] or None, d['gastos'] or None])
+                ws.append([f"Comisión MP + tarjetas {wc['comision_pct']}%", '', '', '', '', '', '', '',
+                           round(wc['comision_mp'], 2)])
+                t = wc['totals']
+                ws.append(['TOTAL SEMANAL', '', t['cash'], t['mp'], t['transfer'],
+                           t['card'], t['check'], t['other'], round(wc['gastos'], 2)])
+                total_row = ws.max_row
+                for col_num in range(1, len(headers) + 1):
+                    ws.cell(row=total_row, column=col_num).font = Font(bold=True)
+                ws.append([''])
+                ws.append(['VENTA DE LA SEMANA', round(wc['venta'], 2)])
+                ws.append(['GASTOS', round(wc['gastos'], 2)])
+                ws.append(['TOTAL', round(wc['neto'], 2)])
+                for r in range(total_row + 2, ws.max_row + 1):
+                    ws.cell(row=r, column=1).font = Font(bold=True)
+                if wc['compras']:
+                    ws.append([''])
+                    ws.append(['COMPRAS DE LA SEMANA (mercadería)'])
+                    ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
+                    for c in wc['compras']:
+                        ws.append([c['date'], c['description'], c['supplier'],
+                                   c['payment_method'], c['amount']])
+                    ws.append(['Compras de la semana', '', '', '', wc['compras_total']])
+                    ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
+                ws.append(['DIFERENCIA', round(wc['diferencia'], 2)])
+                ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
+
+                for row in ws.iter_rows(min_row=header_row, max_row=ws.max_row,
+                                        min_col=1, max_col=len(headers)):
+                    for cell in row:
+                        cell.border = thin_border
+                for col_letter, width in zip('ABCDEFGHI', [16, 12, 14, 14, 14, 12, 12, 12, 14]):
+                    ws.column_dimensions[col_letter].width = width
+
+                wb.save(response)
+                return response
 
             # Control de cuentas corrientes
             if report_format == 'cc':
@@ -2716,6 +2849,173 @@ def generate_cc_pdf_report(start_date, end_date, company_id, user):
 
     story.append(Spacer(1, 20))
     gen_style = ParagraphStyle('CCGen', parent=normal_style, fontSize=9, spaceAfter=5, alignment=2, textColor=colors.grey)
+    story.append(Paragraph(f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}", gen_style))
+
+    doc.build(story)
+    buffer.seek(0)
+    response.write(buffer.getvalue())
+    buffer.close()
+    return response
+
+
+def generate_weekly_close_pdf_report(sales, start_date, end_date, company_id, user):
+    """PDF del cierre semanal (planilla): una fila por dia con columnas por
+    metodo de pago + gastos, comision MP, compras itemizadas y resumen.
+    A4 vertical, espejo del formato en pantalla."""
+    from django.http import HttpResponse
+    from reportlab.lib.pagesizes import A4
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import inch
+    from reportlab.lib import colors
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from io import BytesIO
+    from core.erp.models import Company
+
+    if not REPORTLAB_AVAILABLE:
+        return HttpResponse("Error: ReportLab no está instalado. Instale con: pip install reportlab", content_type='text/plain')
+
+    company_name = "Todas las Empresas"
+    try:
+        if company_id:
+            company_name = Company.objects.get(id=company_id).name
+    except Company.DoesNotExist:
+        pass
+
+    try:
+        pdfmetrics.registerFont(TTFont('Arial', 'Arial.ttf'))
+        font_name = 'Arial'
+    except Exception:
+        font_name = 'Helvetica'
+
+    response = HttpResponse(content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="cierre_semanal_{start_date}_al_{end_date}.pdf"'
+
+    wc = get_weekly_close_data(sales, start_date, end_date, company_id)
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=36, bottomMargin=36)
+
+    styles = getSampleStyleSheet()
+    normal_style = styles['Normal']
+    header_style = ParagraphStyle('WCHeader', parent=styles['Heading1'], fontSize=12, spaceAfter=4, alignment=1, textColor=colors.black)
+    sub_style = ParagraphStyle('WCSub', parent=normal_style, fontSize=9, spaceAfter=4, alignment=1, textColor=colors.black)
+    cell_style = ParagraphStyle('WCCell', parent=normal_style, fontSize=8, leading=10)
+    money_style = ParagraphStyle('WCMoney', parent=normal_style, fontSize=8, leading=10, alignment=2)
+    money_bold = ParagraphStyle('WCMoneyBold', parent=money_style, fontName=font_name)
+
+    def money_cell(amount, bold=False):
+        return Paragraph(fmt_money_ar(amount) if amount else '', money_bold if bold else money_style)
+
+    operator_name = getattr(user, 'username', 'Operador')
+    story = [
+        Paragraph(f"{company_name} - Cierre Semanal", header_style),
+        Spacer(1, 4),
+        Paragraph(f"Período: {start_date} al {end_date} | Operador: {operator_name}", sub_style),
+        Spacer(1, 8),
+    ]
+
+    headers = ['Día', 'Efectivo', 'Mercado Pago', 'Transfer.', 'Tarjeta', 'Cheque', 'Otros', 'GASTOS']
+    table_data = [headers]
+    for d in wc['days']:
+        table_data.append([
+            Paragraph(f"{d['weekday']}<br/>{d['date']}", cell_style),
+            money_cell(d['cash']), money_cell(d['mp']), money_cell(d['transfer']),
+            money_cell(d['card']), money_cell(d['check']), money_cell(d['other']),
+            money_cell(d['gastos']),
+        ])
+    comision_idx = len(table_data)
+    table_data.append([
+        Paragraph(f"Comisión MP + tarjetas {wc['comision_pct']}%", cell_style),
+        '', '', '', '', '', '', money_cell(wc['comision_mp']),
+    ])
+    t = wc['totals']
+    table_data.append([
+        Paragraph('<b>TOTAL SEMANAL</b>', cell_style),
+        money_cell(t['cash'], True), money_cell(t['mp'], True), money_cell(t['transfer'], True),
+        money_cell(t['card'], True), money_cell(t['check'], True), money_cell(t['other'], True),
+        money_cell(wc['gastos'], True),
+    ])
+
+    table = Table(table_data, colWidths=[0.85*inch, 0.72*inch, 0.82*inch, 0.72*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.72*inch], repeatRows=1)
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
+        ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+        ('FONTNAME', (0, 0), (-1, 0), font_name),
+        ('FONTSIZE', (0, 0), (-1, 0), 7.5),
+        ('BOLD', (0, 0), (-1, 0), True),
+        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+        ('VALIGN', (0, 1), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('TEXTCOLOR', (0, comision_idx), (-1, comision_idx), colors.grey),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.lightgrey),
+        ('BOLD', (0, -1), (-1, -1), True),
+    ]))
+    story.append(table)
+    story.append(Spacer(1, 10))
+
+    resumen_style = ParagraphStyle('WCResumen', parent=normal_style, fontSize=10, leading=14)
+    story.append(Paragraph(
+        f"<b>VENTA DE LA SEMANA:</b> {fmt_money_ar(wc['venta'])} &nbsp;&nbsp; "
+        f"<b>GASTOS:</b> {fmt_money_ar(wc['gastos'])} &nbsp;&nbsp; "
+        f"<b>TOTAL:</b> {fmt_money_ar(wc['neto'])}",
+        resumen_style
+    ))
+    story.append(Spacer(1, 8))
+
+    if wc['compras']:
+        comp_data = [[Paragraph('<b>COMPRAS DE LA SEMANA (mercadería)</b>', cell_style), '', '']]
+        for c in wc['compras']:
+            label = c['description']
+            if c['supplier']:
+                label += f" — {c['supplier']}"
+            comp_data.append([
+                Paragraph(c['date'], cell_style),
+                Paragraph(label, cell_style),
+                money_cell(c['amount']),
+            ])
+        comp_data.append([
+            '', Paragraph('<b>Compras de la semana</b>', cell_style),
+            money_cell(wc['compras_total'], True),
+        ])
+        comp_table = Table(comp_data, colWidths=[0.8*inch, 3.9*inch, 1.0*inch])
+        comp_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#EEEEEE')),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('LEFTPADDING', (0, 0), (-1, -1), 4),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+            ('TOPPADDING', (0, 0), (-1, -1), 3),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.lightgrey),
+            ('BOLD', (0, -1), (-1, -1), True),
+        ]))
+        story.append(comp_table)
+        story.append(Spacer(1, 8))
+
+    dif_style = ParagraphStyle('WCDif', parent=normal_style, fontSize=11, leading=14, textColor=colors.black,
+                               backColor=colors.HexColor('#FFE9A8'), borderPadding=6)
+    story.append(Paragraph(
+        f"<b>DIFERENCIA (venta - gastos - compras):</b> {fmt_money_ar(wc['diferencia'])}",
+        dif_style
+    ))
+
+    story.append(Spacer(1, 15))
+    obs_style = ParagraphStyle('WCObs', parent=normal_style, fontSize=10, spaceAfter=10, leftIndent=20)
+    story.append(Paragraph("Observaciones:", obs_style))
+    story.append(Spacer(1, 20))
+    story.append(Paragraph("Conformidad:", obs_style))
+    story.append(Spacer(1, 30))
+    story.append(Paragraph("_________________________", obs_style))
+    story.append(Paragraph("Firma", obs_style))
+
+    story.append(Spacer(1, 20))
+    gen_style = ParagraphStyle('WCGen', parent=normal_style, fontSize=9, spaceAfter=5, alignment=2, textColor=colors.grey)
     story.append(Paragraph(f"Fecha de generación: {timezone.now().strftime('%d/%m/%Y %H:%M')}", gen_style))
 
     doc.build(story)
