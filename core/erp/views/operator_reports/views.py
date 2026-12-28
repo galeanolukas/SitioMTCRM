@@ -2863,7 +2863,7 @@ def generate_weekly_close_pdf_report(sales, start_date, end_date, company_id, us
     metodo de pago + gastos, comision MP, compras itemizadas y resumen.
     A4 vertical, espejo del formato en pantalla."""
     from django.http import HttpResponse
-    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.pagesizes import A4, landscape
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch
@@ -2895,14 +2895,14 @@ def generate_weekly_close_pdf_report(sales, start_date, end_date, company_id, us
     wc = get_weekly_close_data(sales, start_date, end_date, company_id)
 
     buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=36, bottomMargin=36)
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), rightMargin=36, leftMargin=36, topMargin=36, bottomMargin=36)
 
     styles = getSampleStyleSheet()
     normal_style = styles['Normal']
     header_style = ParagraphStyle('WCHeader', parent=styles['Heading1'], fontSize=12, spaceAfter=4, alignment=1, textColor=colors.black)
     sub_style = ParagraphStyle('WCSub', parent=normal_style, fontSize=9, spaceAfter=4, alignment=1, textColor=colors.black)
-    cell_style = ParagraphStyle('WCCell', parent=normal_style, fontSize=8, leading=10)
-    money_style = ParagraphStyle('WCMoney', parent=normal_style, fontSize=8, leading=10, alignment=2)
+    cell_style = ParagraphStyle('WCCell', parent=normal_style, fontSize=9, leading=11)
+    money_style = ParagraphStyle('WCMoney', parent=normal_style, fontSize=9, leading=11, alignment=2)
     money_bold = ParagraphStyle('WCMoneyBold', parent=money_style, fontName=font_name)
 
     def money_cell(amount, bold=False):
@@ -2938,13 +2938,13 @@ def generate_weekly_close_pdf_report(sales, start_date, end_date, company_id, us
         money_cell(wc['gastos'], True),
     ])
 
-    table = Table(table_data, colWidths=[0.85*inch, 0.72*inch, 0.82*inch, 0.72*inch, 0.62*inch, 0.62*inch, 0.62*inch, 0.72*inch], repeatRows=1)
+    table = Table(table_data, colWidths=[1.15*inch, 1.15*inch, 1.2*inch, 1.1*inch, 0.95*inch, 0.95*inch, 0.95*inch, 1.15*inch], repeatRows=1)
     table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
         ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
         ('FONTNAME', (0, 0), (-1, 0), font_name),
-        ('FONTSIZE', (0, 0), (-1, 0), 7.5),
+        ('FONTSIZE', (0, 0), (-1, 0), 9),
         ('BOLD', (0, 0), (-1, 0), True),
         ('GRID', (0, 0), (-1, -1), 1, colors.black),
         ('VALIGN', (0, 1), (-1, -1), 'TOP'),
@@ -2983,11 +2983,12 @@ def generate_weekly_close_pdf_report(sales, start_date, end_date, company_id, us
             '', Paragraph('<b>Compras de la semana</b>', cell_style),
             money_cell(wc['compras_total'], True),
         ])
-        comp_table = Table(comp_data, colWidths=[0.8*inch, 3.9*inch, 1.0*inch])
+        comp_table = Table(comp_data, colWidths=[1.0*inch, 6.5*inch, 1.3*inch])
         comp_table.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#EEEEEE')),
+            ('SPAN', (0, 0), (-1, 0)),
             ('GRID', (0, 0), (-1, -1), 1, colors.black),
-            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
             ('LEFTPADDING', (0, 0), (-1, -1), 4),
             ('RIGHTPADDING', (0, 0), (-1, -1), 4),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
