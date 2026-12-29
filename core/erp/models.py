@@ -1914,6 +1914,9 @@ class CashMovement(models.Model):
     payment_type = models.CharField(max_length=10, choices=CashRegister.PAYMENT_TYPES, verbose_name='Tipo de pago')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, verbose_name='Creado por')
     created_at = models.DateTimeField(auto_now_add=True)
+    consignment_owner = models.CharField(max_length=150, blank=True, null=True,
+                                         verbose_name='Dueño de consignación',
+                                         help_text='Asignación manual del dueño al que corresponde este egreso de consignación')
     is_synced = models.BooleanField(default=False)
     sync_id = models.CharField(max_length=100, blank=True, null=True)
 

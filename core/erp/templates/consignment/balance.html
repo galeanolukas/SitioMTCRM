@@ -105,22 +105,40 @@
         <table class="table table-sm table-striped">
           <thead>
             <tr>
+              <th>#</th>
               <th>Fecha</th>
               <th>Descripción</th>
-              <th>Dueño detectado</th>
+              <th>Dueño</th>
               <th class="text-end">Monto</th>
             </tr>
           </thead>
           <tbody>
             {% for p in payments %}
             <tr>
+              <td class="text-muted">#{{ p.id }}</td>
               <td>{{ p.fecha|date:'d/m/Y H:i' }}</td>
               <td>{{ p.description }}</td>
-              <td>{{ p.owner }}</td>
+              <td>
+                <form method="post" class="d-flex align-items-center gap-1">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="assign_payment">
+                  <input type="hidden" name="movement_id" value="{{ p.id }}">
+                  <select name="owner" class="form-select form-select-sm" style="max-width: 220px;">
+                    <option value="">— sin asignar —</option>
+                    {% for o in owner_names %}
+                    <option value="{{ o }}" {% if o == p.effective %}selected{% endif %}>{{ o }}</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-sm btn-primary" title="Vincular este pago al dueño elegido">
+                    <i class="fas fa-link"></i>
+                  </button>
+                  {% if p.manual %}<span class="badge bg-info" title="Asignado manualmente">manual</span>{% endif %}
+                </form>
+              </td>
               <td class="text-end">{{ p.amount|currency }}</td>
             </tr>
             {% empty %}
-            <tr><td colspan="4" class="text-center text-muted">Sin egresos registrados</td></tr>
+            <tr><td colspan="5" class="text-center text-muted">Sin egresos registrados</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -128,9 +146,9 @@
       {% if pagos_sin_asignar %}
       <div class="card-footer text-muted">
         <i class="fas fa-info-circle"></i>
-        {{ pagos_sin_asignar|currency }} en pagos no pudo asignarse a un dueño
-        (la descripción no menciona su nombre/código). Para que el balance por
-        dueño sea exacto, incluí el nombre o teléfono del dueño en la
+        {{ pagos_sin_asignar|currency }} en pagos no pudo asignarse a un dueño.
+        Podés vincularlo con el selector de cada fila (el # es el número de
+        movimiento de caja), o incluir el nombre/teléfono del dueño en la
         descripción del egreso.
       </div>
       {% endif %}

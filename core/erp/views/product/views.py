@@ -3101,15 +3101,22 @@ class ConsignmentBalanceView(ValidatePermissionRequiredMixin, LoginRequiredMixin
     def _norm(text):
         return ''.join(ch for ch in (text or '').upper() if ch.isalnum())
 
+    # Claves genéricas que no identifican a un dueño (matchearian todo egreso)
+    _GENERIC_OWNERS = {'CONSIGNACION', 'CONSIGNACIONES', 'CONSIGNACIONESYUSADOS',
+                       'SINIDENTIFICAR'}
+
     @classmethod
     def _owner_of(cls, prod):
         sup = (prod.supplier.name or '').strip() if prod.supplier_id and prod.supplier else ''
         if sup and 'CONSIGN' not in cls._norm(sup):
             return sup
         cod = (prod.codigo_proveedor or '').strip()
-        return cod.upper() if cod else 'SIN IDENTIFICAR'
+        if cod and cls._norm(cod) not in cls._GENERIC_OWNERS:
+            return cod.upper()
+        return 'SIN IDENTIFICAR'
 
     def get_context_data(self, **kwargs):
+        from collections import defaultdict
         from django.db.models import Sum
         from core.erp.models import DetSale, CashMovement
 
@@ -3161,17 +3168,35 @@ class ConsignmentBalanceView(ValidatePermissionRequiredMixin, LoginRequiredMixin
             pays = pays.filter(cash_register__company_id=active_cid)
 
         payments = []
-        owner_keys = {o: self._norm(o) for o in owners}
-        paid_by_owner = {o: Decimal(0) for o in owners}
+        # Excluir claves genéricas (matchean todo) y preferir la más larga
+        # (MARTIN SALTO LUTHIER antes que MARTIN SALTO)
+        match_order = sorted(
+            ((o, k) for o in owners
+             for k in [self._norm(o)] if k and k not in self._GENERIC_OWNERS),
+            key=lambda kv: -len(kv[1]))
+        paid_by_owner = defaultdict(lambda: Decimal(0))
         for m in pays:
             desc = m.description or ''
             ndesc = self._norm(desc)
-            owner_hit = next((o for o, k in owner_keys.items() if k and k in ndesc), None)
+            manual = (m.consignment_owner or '').strip()
+            # Asignación manual (movimiento vinculado desde el panel) tiene
+            # prioridad sobre la detección por nombre en la descripción
+            if manual:
+                owner_hit = manual
+            else:
+                owner_hit = next((o for o, k in match_order if k in ndesc), None)
             if owner_hit:
                 paid_by_owner[owner_hit] += m.amount
+                if owner_hit not in owners:
+                    owners[owner_hit] = {'en_local': Decimal(0), 'vendido': Decimal(0),
+                                         'items_local': [], 'items_vendidos': []}
             payments.append({
+                'id': m.id,
                 'fecha': m.created_at, 'amount': m.amount,
-                'description': desc, 'owner': owner_hit or '— sin asignar —'})
+                'description': desc,
+                'owner': owner_hit or '— sin asignar —',
+                'manual': manual,
+                'effective': owner_hit or ''})
 
         rows = []
         total_local = total_vendido = total_pagado = Decimal(0)
@@ -3198,4 +3223,25 @@ class ConsignmentBalanceView(ValidatePermissionRequiredMixin, LoginRequiredMixin
         context['total_pays'] = total_pays
         context['total_neto'] = total_vendido - total_pays
         context['pagos_sin_asignar'] = total_pays - total_pagado
+        context['owner_names'] = sorted(owners.keys())
         return context
+
+    def post(self, request, *args, **kwargs):
+        # Vincula un egreso de caja CONSIGNACION a un dueño en particular:
+        # el movimiento #N queda asignado manualmente y pisa la detección
+        # por nombre en la descripción.
+        from django.shortcuts import redirect
+        from core.erp.models import CashMovement
+        if request.POST.get('action') == 'assign_payment':
+            mid = request.POST.get('movement_id')
+            owner = (request.POST.get('owner') or '').strip()[:150] or None
+            qs = CashMovement.objects.filter(
+                id=mid, movement_type='out', description__icontains='CONSIGN')
+            cid = get_active_company_id(request)
+            if cid:
+                qs = qs.filter(cash_register__company_id=cid)
+            mv = qs.first()
+            if mv:
+                mv.consignment_owner = owner
+                mv.save(update_fields=['consignment_owner'])
+        return redirect('erp:consignment_balance')

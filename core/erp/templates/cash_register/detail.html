@@ -299,6 +299,7 @@
                                 <table class="table table-striped table-hover">
                                     <thead>
                                         <tr>
+                                            <th>#</th>
                                             <th>Fecha/Hora</th>
                                             <th>Tipo</th>
                                             <th>Monto</th>
@@ -313,6 +314,7 @@
                                     <tbody>
                                         {% for movement in movements %}
                                             <tr>
+                                                <td class="text-muted">#{{ movement.id }}</td>
                                                 <td>{{ movement.created_at|date:"d/m/Y H:i" }}</td>
                                                 <td>
                                                     {% if movement.movement_type == 'in' %}
